@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Hub</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Heebo:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<script src="vendor/marked.min.js"></script>
+<script src="vendor/purify.min.js"></script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="side">
+    <div class="side-top">
+      <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 2v6M12 16v6M2 12h6M16 12h6M5 5l4 4M15 15l4 4M19 5l-4 4M9 15l-4 4"/></svg>Agent Hub</div>
+      <button class="icon-btn" id="newBtn" title="משימה חדשה (⌘K)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></button>
+    </div>
+    <nav class="nav" id="quick">
+      <button data-nav="home"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg><span>בית</span><span class="cnt" id="suggCnt" title="הצעות חדשות"></span></button>
+      <button data-nav="pending"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13h4l2 3h4l2-3h4"/><path d="M5 13l2-8h10l2 8v6H5z"/></svg><span>ממתין לך</span><span class="cnt" id="pendCnt"></span></button>
+    </nav>
+    <div class="list" id="list"></div>
+    <nav class="nav nav-pinned">
+      <button data-nav="routines" id="schedNav"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg><span>שגרות</span><span class="cnt" id="schedCnt"></span></button>
+      <button data-nav="artifacts"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg><span>תוצרים</span></button>
+      <button data-nav="memory"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5.2A3 3 0 0 0 7 17a3 3 0 0 0 5 1.5V5.5A3 3 0 0 0 9.5 4z"/><path d="M14.5 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5.2A3 3 0 0 1 17 17a3 3 0 0 1-5 1.5"/></svg><span>זיכרון ויעדים</span></button>
+      <button data-nav="activity"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>יומן פעילות</span></button>
+      <button data-nav="vault" id="vaultBtn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>הרשאות וכספת</span></button>
+      <button data-nav="settings"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>הגדרות</span><span class="dot" id="slackDot" style="margin-inline-start:auto;display:none"></span></button>
+    </nav>
+    <div class="side-foot">
+      <div class="usage" id="usage"></div>
+      <div hidden><button id="capsBtn"></button><button id="slackBtn"></button><button id="loginBtn"><span class="sw" id="loginSw"></span></button></div>
+    </div>
+  </aside>
+  <main class="main" id="main"></main>
+</div>
+
+<div class="modal-bg" id="capsModal">
+  <div class="modal">
+    <header><h2>הכלים של הסוכנים</h2><button class="icon-btn" id="capsRefresh" title="רענון">⟳</button><button class="icon-btn" id="capsClose">✕</button></header>
+    <div class="tabs" id="capsTabs"><button data-t="skills" class="on">כישורים</button><button data-t="mcp">חיבורי MCP</button><button data-t="agents">סוכני משנה ותוספים</button></div>
+    <div class="body"><input class="search" id="capsSearch" placeholder="חיפוש…"><div id="capsBody"></div></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="schedModal">
+  <form class="modal" id="schedForm" autocomplete="off">
+    <header><h2 id="schedTitle">משימה מתוזמנת</h2><button type="button" class="icon-btn" data-close>✕</button></header>
+    <div class="body" id="schedBody"></div>
+    <footer><button type="button" class="ghost danger" id="schedDel" style="display:none">מחיקה</button><span class="sp"></span><button type="button" class="ghost" data-close>ביטול</button><button type="submit" class="primary">שמירה</button></footer>
+  </form>
+</div>
+<div class="modal-bg" id="personaModal">
+  <form class="modal" id="personaForm" autocomplete="off">
+    <header><h2 id="personaTitle">סוכן חדש</h2><button type="button" class="icon-btn" data-close>✕</button></header>
+    <div class="body" id="personaBody"></div>
+    <footer><button type="button" class="ghost danger" id="personaDel" style="display:none">מחיקה</button><span class="sp"></span><button type="button" class="ghost" data-close>ביטול</button><button type="submit" class="primary">שמירה</button></footer>
+  </form>
+</div>
+
+<div class="modal-bg" id="slackModal">
+  <div class="modal">
+    <header><h2>הפעלת סוכנים מסלאק</h2><button type="button" class="icon-btn" data-close>✕</button></header>
+    <div class="body" id="slackBody"></div>
+  </div>
+</div>
+<div class="modal-bg" id="vaultModal">
+  <div class="modal">
+    <header><h2>כספת ואישורים</h2><button type="button" class="icon-btn" data-close>✕</button></header>
+    <div class="tabs" id="vaultTabs"><button data-t="vault" class="on">🔐 כספת</button><button data-t="approvals">✋ אישורים</button></div>
+    <div class="body" id="vaultBody"></div>
+  </div>
+</div>
+<div class="lightbox" id="lightbox"><img alt=""></div>
+<div class="toast" id="toast"></div>
+<div class="tip" id="tip"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

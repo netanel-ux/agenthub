@@ -1,0 +1,233 @@
+// Agent Hub MCP bridge (stdio, no dependencies).
+// Started by Claude Code for every agent; forwards tool calls to the Agent Hub server.
+// Gives agents: teamwork (delegate / list_agents), human-in-the-loop (ask_human,
+// approval_prompt for sensitive actions), skills (save_skill), vault (vault_get) and activity.
+const HUB = process.env.AGENT_HUB_URL;
+const TOKEN = process.env.AGENT_HUB_TOKEN;
+const AGENT_ID = process.env.AGENT_ID;
+
+const TOOLS = [
+  {
+    name: 'list_agents',
+    description: "List the user's other agents (teammates): name, handle, role summary and whether they are busy. Use before delegating.",
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'delegate',
+    description: "Hand a task to another agent (teammate) and get its result back. Use when part of the work belongs to another agent's role (e.g. code to the developer, ads to the campaign manager). Write the task so it stands on its own — the other agent does not see your conversation. By default waits for the result (can take minutes).",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        agent: { type: 'string', description: 'Handle, name or id of the teammate (from list_agents)' },
+        task: { type: 'string', description: 'Self-contained task description, including all context the teammate needs' },
+        wait: { type: 'boolean', description: 'Wait for the result (default true). false = fire and forget.' },
+      },
+      required: ['agent', 'task'],
+    },
+  },
+  {
+    name: 'ask_human',
+    description: 'Ask the user a question and wait for the answer. Use ONLY when you need a human decision you cannot make yourself (a choice between options, missing information, a judgment call). The user may take a while to answer.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        question: { type: 'string', description: 'The question, short and clear, in the user\'s language' },
+        options: { type: 'array', items: { type: 'string' }, description: 'Optional quick-reply options' },
+      },
+      required: ['question'],
+    },
+  },
+  {
+    name: 'save_skill',
+    description: "Save a reusable skill (procedure) the user taught you, so every agent can use it later. Use when the user explains or demonstrates how to do something and wants it remembered (\"learn how to…\", \"next time do it like this\").",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'kebab-case skill name, e.g. weekly-ads-report' },
+        description: { type: 'string', description: 'One sentence: what the skill does and when to use it' },
+        instructions: { type: 'string', description: 'Step-by-step Markdown instructions, specific enough to repeat the task exactly' },
+      },
+      required: ['name', 'description', 'instructions'],
+    },
+  },
+  {
+    name: 'vault_get',
+    description: "Get a credential the user stored in the Agent Hub vault (API key, password, account ID). Only secrets the user allowed for you are returned. Never print the value back to the user.",
+    inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
+  },
+  {
+    name: 'hub_activity',
+    description: "What the user's agents did recently: finished tasks with short results, failures, and items waiting for the user's approval. Use for briefs and status reports.",
+    inputSchema: { type: 'object', properties: { hours: { type: 'number', description: 'Look-back window in hours (default 24)' } } },
+  },
+  {
+    name: 'propose_agent',
+    description: "Propose a new standing agent (a teammate with a role) to the user. The user sees a card, can edit it, and approves or declines; waits for the decision. Propose one agent per call, only for a recurring need that no existing agent covers (check list_agents first).",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Agent title in the user\'s language, e.g. "מנהל לידים"' },
+        emoji: { type: 'string', description: 'One emoji' },
+        handle: { type: 'string', description: 'short latin handle for Slack, e.g. leads' },
+        role: { type: 'string', description: 'Full role definition: responsibilities, data sources/connectors/sites, how to work, output format, and rules (what not to do without approval)' },
+        model: { type: 'string', enum: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'], description: 'opus for complex reasoning/code, sonnet for most roles, haiku for simple high-volume work' },
+        chrome: { type: 'boolean', description: 'Needs to work in the browser (sites without an API/connector)' },
+        reason: { type: 'string', description: 'Why you suggest it — what you know about the user that motivates it (1-3 sentences, user\'s language)' },
+      },
+      required: ['name', 'role', 'reason'],
+    },
+  },
+  {
+    name: 'group_assign',
+    description: "Group chats only: hand a task to another member of this group. Returns immediately; the teammate works on it and their result comes back to you automatically as a new message (so you can end your turn). Write the task so it stands on its own.",
+    inputSchema: { type: 'object', properties: { agent: { type: 'string', description: 'Handle or name of the group member' }, task: { type: 'string', description: 'Self-contained task with all the context they need' } }, required: ['agent', 'task'] },
+  },
+  {
+    name: 'group_post',
+    description: 'Group chats only: post a short update to the group that everyone (bots and the user) sees — a finding, status, decision, or a question to a teammate. Markdown allowed.',
+    inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
+  },
+  {
+    name: 'teach_status',
+    description: 'Teach-a-Workflow mode only: returns {done, minutes, newNotesFromUser}. Call it every observation round while the user demonstrates a process in Chrome.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'propose_routine',
+    description: 'Propose a recurring routine (scheduled task) to the user; they review/edit it on a card and approve or decline. Waits for the decision.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Short routine name in the user\'s language' },
+        prompt: { type: 'string', description: 'What the agent should do on each run (can reference a saved skill by name, e.g. "/weekly-ads-report")' },
+        freq: { type: 'object', description: 'Schedule: {type:"daily", time:"08:00", days:[0..6] (0=Sunday; empty = every day)} or {type:"interval", everyMinutes:N}', properties: { type: { type: 'string', enum: ['daily', 'interval'] }, time: { type: 'string' }, days: { type: 'array', items: { type: 'number' } }, everyMinutes: { type: 'number' } } },
+        reason: { type: 'string' },
+      },
+      required: ['name', 'prompt', 'freq'],
+    },
+  },
+  {
+    name: 'suggest',
+    description: "Proactively suggest a task to the user (shows as a card on their home screen; they accept it with one click, edit it, or dismiss it). Use for useful things you noticed that someone on the team could take off the user's plate. Does not run anything by itself.",
+    inputSchema: { type: 'object', properties: { title: { type: 'string', description: "Short title in the user's language" }, why: { type: 'string', description: 'One sentence: what you saw that makes this worth doing' }, task: { type: 'string', description: 'Full, self-contained instruction for the agent that will do it' }, agent: { type: 'string', description: 'Handle of the teammate who should do it (from list_agents); empty = general agent' }, source: { type: 'string', description: 'email / calendar / slack / activity / goal / other' } }, required: ['title', 'task'] },
+  },
+  {
+    name: 'show_dashboard',
+    description: "Show numbers to the user as a clean visual dashboard in the app (instead of a text table). Keep it simple: 2-6 KPI tiles and at most 2 charts, short labels in the user's language. After calling it, write only a 1-3 line takeaway.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'What this is, e.g. "Google Ads · נובמבר"' },
+        subtitle: { type: 'string', description: 'Optional: period / source, e.g. "1–30.11 · מול אוקטובר"' },
+        kpis: { type: 'array', description: 'The headline numbers (first one = the most important)', items: { type: 'object', properties: {
+          label: { type: 'string', description: 'Short, e.g. "הוצאה"' },
+          value: { type: 'string', description: 'Formatted value, compact: "₪151K", "4,493", "2.37₪", "109%"' },
+          delta: { type: 'string', description: 'Optional change, signed: "+12%", "-0.8₪"' },
+          vs: { type: 'string', description: 'Optional: compared to what, e.g. "מול אוקטובר"' },
+          good: { type: 'boolean', description: 'REQUIRED whenever there is a delta: is this change good for the business? (true=green, false=red). E.g. conversions down → false, cost per conversion up → false, spend flat → omit.' },
+          note: { type: 'string', description: 'Optional few words of context' } }, required: ['label', 'value'] } },
+        charts: { type: 'array', description: 'Optional, max 2. bar = compare categories, hbar = ranking with long names, line = trend over time', items: { type: 'object', properties: {
+          type: { type: 'string', enum: ['bar', 'hbar', 'line'] },
+          title: { type: 'string' },
+          labels: { type: 'array', items: { type: 'string' }, description: 'Categories or dates (x axis), in order' },
+          series: { type: 'array', description: '1-3 series; values are raw numbers aligned with labels', items: { type: 'object', properties: { name: { type: 'string' }, values: { type: 'array', items: { type: 'number' } } }, required: ['values'] } },
+          unit: { type: 'string', description: 'Optional unit symbol, e.g. "₪" or "%"' } }, required: ['labels', 'series'] } },
+        takeaway: { type: 'string', description: 'One line: what this means' },
+      },
+      required: ['title'],
+    },
+  },
+  {
+    name: 'goal_update',
+    description: "Record progress on one of the user's goals (listed in your instructions with [id]): a short note on what moved, or a blocker. Set done=true only when the goal is actually achieved.",
+    inputSchema: { type: 'object', properties: { goal: { type: 'string', description: 'Goal id' }, note: { type: 'string' }, done: { type: 'boolean' } }, required: ['goal', 'note'] },
+  },
+  {
+    name: 'approval_prompt',
+    description: 'Internal: permission prompt handler used by Agent Hub. Do not call directly.',
+    inputSchema: { type: 'object', properties: { tool_name: { type: 'string' }, input: { type: 'object' }, tool_use_id: { type: 'string' } }, required: ['tool_name'] },
+  },
+];
+
+async function hub(op, body) {
+  const r = await fetch(`${HUB}/api/bridge/${op}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-agent-app': '1', 'x-bridge-token': TOKEN },
+    body: JSON.stringify({ agentId: AGENT_ID, ...body }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `hub ${op} failed (${r.status})`);
+  return j;
+}
+
+// Long waits (a human, or a teammate) come back as {again, id}: keep polling until there is a result.
+async function hubWait(op, body) {
+  let r = await hub(op, body);
+  while (r && r.again) r = await hub('poll', { id: r.id });
+  if (r && r.expired) throw new Error('the request expired');
+  return r;
+}
+
+async function call(name, args = {}) {
+  switch (name) {
+    case 'approval_prompt': {
+      const r = await hubWait('wait', { kind: 'approval', tool_name: args.tool_name, input: args.input || {}, tool_use_id: args.tool_use_id || null });
+      const out = r.decision === 'allow'
+        ? { behavior: 'allow', updatedInput: r.updatedInput || args.input || {} }
+        : { behavior: 'deny', message: r.message || 'The user denied this action. Do not retry it; continue without it or explain what you would have done.' };
+      return JSON.stringify(out);
+    }
+    case 'ask_human': {
+      const r = await hubWait('wait', { kind: 'question', question: args.question, options: args.options || [] });
+      return r.answer ? `The user answered: ${r.answer}` : 'The user dismissed the question without answering. Use your best judgment.';
+    }
+    case 'list_agents': return JSON.stringify((await hub('agents', {})).agents, null, 1);
+    case 'delegate': { const r = await hubWait('delegate',{ agent: args.agent, task: args.task, wait: args.wait !== false }); return r.text; }
+    case 'save_skill': return (await hub('skill', args)).text;
+    case 'vault_get': return (await hub('vault', { name: args.name })).text;
+    case 'propose_agent': return (await hubWait('propose', args)).text || 'done';
+    case 'propose_routine': return (await hubWait('propose_routine', args)).text || 'done';
+    case 'group_assign': return (await hub('group_assign', args)).text;
+    case 'group_post': return (await hub('group_post', args)).text;
+    case 'teach_status': return (await hub('teach', {})).text;
+    case 'suggest': return (await hub('suggest', args)).text;
+    case 'goal_update': return (await hub('goal_update', args)).text;
+    case 'show_dashboard': return (await hub('dashboard', args)).text;
+    case 'hub_activity': return (await hub('activity', { hours: args.hours || 24 })).text;
+    default: throw new Error('unknown tool ' + name);
+  }
+}
+
+// ---- minimal MCP over stdio (newline-delimited JSON-RPC) ----
+const send = m => process.stdout.write(JSON.stringify(m) + '\n');
+let buf = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', chunk => {
+  buf += chunk;
+  let i;
+  while ((i = buf.indexOf('\n')) >= 0) {
+    const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+    if (line) handle(line);
+  }
+});
+process.stdin.on('end', () => process.exit(0));
+
+async function handle(line) {
+  let m; try { m = JSON.parse(line); } catch { return; }
+  const { id, method, params } = m;
+  if (id === undefined) return; // notification
+  try {
+    if (method === 'initialize') return send({ jsonrpc: '2.0', id, result: { protocolVersion: params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'agent-hub', version: '1.0.0' } } });
+    if (method === 'ping') return send({ jsonrpc: '2.0', id, result: {} });
+    if (method === 'tools/list') return send({ jsonrpc: '2.0', id, result: { tools: TOOLS } });
+    if (method === 'tools/call') {
+      try {
+        const text = await call(params.name, params.arguments || {});
+        return send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: String(text) }] } });
+      } catch (e) {
+        return send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'Error: ' + e.message }], isError: true } });
+      }
+    }
+    send({ jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found' } });
+  } catch (e) { send({ jsonrpc: '2.0', id, error: { code: -32603, message: e.message } }); }
+}

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+data/
+workspaces/
+.DS_Store
+*.dmg
+*.log
+.env

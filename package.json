@@ -1,0 +1,79 @@
+{
+  "name": "agent-hub",
+  "version": "1.17.0",
+  "private": true,
+  "description": "Local Grok-style agent hub that runs Claude Code agents on your Claude plan, with your MCP connectors, skills, schedules and email/Slack delivery",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js --open",
+    "dev": "node server.js",
+    "app": "electron .",
+    "dist": "NODE_OPTIONS=--use-system-ca electron-builder --mac dmg --arm64"
+  },
+  "devDependencies": {
+    "dompurify": "^3.1.6",
+    "electron": "^39.2.4",
+    "electron-builder": "^26.0.12",
+    "marked": "^12.0.2"
+  },
+  "productName": "Agent Hub",
+  "main": "electron/main.mjs",
+  "build": {
+    "appId": "local.agenthub.app",
+    "productName": "Agent Hub",
+    "copyright": "Agent Hub",
+    "files": [
+      "server.js",
+      "slack.js",
+      "mcp-bridge.cjs",
+      "public/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "afterPack": "build/afterPack.cjs",
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "build/icon.icns",
+      "category": "public.app-category.productivity",
+      "identity": null,
+      "hardenedRuntime": false,
+      "darkModeSupport": true,
+      "extendInfo": {
+        "LSMinimumSystemVersion": "12.0",
+        "NSHumanReadableCopyright": "Agent Hub — runs on your Claude plan"
+      }
+    },
+    "dmg": {
+      "title": "Agent Hub",
+      "iconSize": 110,
+      "window": {
+        "width": 560,
+        "height": 380
+      },
+      "contents": [
+        {
+          "x": 150,
+          "y": 190,
+          "type": "file"
+        },
+        {
+          "x": 410,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    }
+  }
+}
