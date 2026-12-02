@@ -383,6 +383,8 @@ function systemPromptFor(a) {
   let base = AGENT_PROMPT + (a.chrome ? CHROME_PROMPT : '');
   if (about) base += `\n\n# About the user (shared profile: ${ABOUT_FILE})\n${about.slice(0, 8000)}\n(When you learn something durable about the user — role, people, preferences, how they like to work — update that file with a short line. Keep it tidy; never put secrets in it.)`;
   base += `\n\nShared team folder (every agent can read and write): ${SHARED_DIR}`;
+  const facts = readFacts().trim();
+  base += `\n\n# Team facts (${FACTS_FILE}) — verified by the team; check here before looking things up\n${facts.length > 6000 ? facts.slice(-6000) : facts}\nWhen you verify a durable fact the whole team could use (an account/campaign/board ID, a link, a field or attribute name, how something is set up), add ONE line to that file: "- fact — source, YYYY-MM-DD (your name)". If a fact there turns out wrong, fix the line.`;
   if (gl.length) base += `\n\n# The user's goals you should keep in mind\n${gl.map(g => `- [${g.id}] ${g.text}${g.due ? ` (by ${g.due})` : ''}${g.progress?.length ? ` — latest: ${g.progress.at(-1).note}` : ''}`).join('\n')}\nWhen your work moves one of these forward (or reveals a blocker), record it with mcp__agent-hub__goal_update.`;
   if (rules.length) base += `\n\n# Ask-first rules the user set (in their words)\n${rules.map(r => '- ' + r).join('\n')}\nActions through connectors (Gmail, Slack, Calendar, ads, CRM, Drive…) are checked against these rules automatically and pause for the user's approval card when they match — so just call those tools normally and do NOT ask_human about them first (that would ask the user twice). Only for things these rules cover that are NOT connector calls — clicks/forms in the browser, terminal commands, local files — call mcp__agent-hub__ask_human BEFORE doing them.`;
   if (!p) return base;
@@ -707,7 +709,7 @@ async function runConsult(p, prompt, { ch = null, timeout = 240000 } = {}) {
   const id = 'c' + crypto.randomBytes(6).toString('hex');
   consults.set(id, { id, personaId: p.id, channelId: ch?.id || null });
   try {
-    const pseudo = { id, personaId: p.id, model: p.model || 'claude-sonnet-5-5', chrome: false };
+    const pseudo = { id, personaId: p.id, model: p.model === 'claude-haiku-5-5' ? p.model : SONNET, chrome: false };
     const member = ch && [...agents.values()].find(x => x.member && x.channelId === ch.id && x.personaId === p.id && x.sessionId);
     const cwd = member?.cwd || personaCwd(p);
     fs.mkdirSync(cwd, { recursive: true });
@@ -742,6 +744,170 @@ async function runConsult(p, prompt, { ch = null, timeout = 240000 } = {}) {
     consultRunning--; consultWait.shift()?.();
   }
 }
+// ---------- leaner & smarter (v1.19): per-task model, watchdog, team facts, feedback → lessons, weekly reflection, scorecard ----------
+const OPUS = 'claude-opus-5-5', SONNET = 'claude-sonnet-5-5';
+const FACTS_FILE = path.join(SHARED_DIR, 'FACTS.md');
+try { if (!fs.existsSync(FACTS_FILE)) { fs.mkdirSync(SHARED_DIR, { recursive: true }); fs.writeFileSync(FACTS_FILE, '# עובדות מאומתות של הצוות\nמזהים, לינקים, שמות שדות, מבנה חשבונות ומוסכמות — דברים שבדקתם ונכונים. שורה לכל עובדה: העובדה — מקור, תאריך (מי).\n\n'); } } catch {}
+const readFacts = () => { try { return fs.readFileSync(FACTS_FILE, 'utf8'); } catch { return ''; } };
+const smartModelOn = () => appSettings.smartModel !== false;
+const wdMinutes = () => (appSettings.watchdog === 0 ? 0 : Number(appSettings.watchdog) || 20);
+const reflectConf = () => ({ enabled: true, day: 4, time: '16:00', ...(appSettings.reflect || {}) });
+// Which model this turn deserves: simple → Sonnet, hard → Opus, otherwise the bot's own model. A Haiku call decides.
+async function pickModel(a, p, text) {
+  const base = p.model;
+  if (![OPUS, SONNET].includes(base)) return { model: base, level: null };
+  const t = String(text || '').trim();
+  const prev = [...a.messages].reverse().find(m => m.role === 'assistant' && m.level);
+  if ((t.length < 30 || /^[↩🔍⏱]/u.test(t)) && prev) return { model: prev.model || base, level: prev.level, reused: true };
+  const out = await runQuick(`Classify how demanding this task is for an AI agent whose role is: ${String(p.role || p.name).replace(/\s+/g, ' ').slice(0, 300)}
+
+Task:
+"""
+${t.slice(0, 3000)}
+"""
+
+SIMPLE = a quick lookup or status check, a short reply or rewrite, one or two steps, little judgment.
+NORMAL = a regular task: a few steps or sources, moderate judgment.
+HARD = multi-step analysis or investigation, many sources, planning or strategy, writing or debugging code/automations, an important decision, or anything where a mistake is costly.
+Answer with one word: SIMPLE, NORMAL or HARD.`, 20000);
+  const level = /HARD/i.test(out) ? 'hard' : /SIMPLE/i.test(out) ? 'simple' : 'normal';
+  return { model: level === 'hard' ? OPUS : level === 'simple' ? SONNET : base, level };
+}
+function planNote(a) {
+  const ch = a.member && channels.find(c => c.id === a.channelId);
+  return ch && ch.members.length > 1
+    ? '\n\n[המשימה הזו נראית גדולה. לפני שאתה מבצע: כתוב תוכנית של עד 5 צעדים ובקש מהעמית המתאים לבדוק אותה עם ask_teammate — מה חסר, איפה הסיכון, יש דרך קצרה יותר? תקן, ורק אז בצע.]'
+    : '\n\n[המשימה הזו נראית גדולה. לפני שאתה מתחיל: כתוב לעצמך תוכנית קצרה (עד 5 צעדים) ושאל מה הכי סביר שיתברר בה כטעות. אם חלק ממנה בתחום של עמית — בדוק אותו איתו (ask_teammate). רק אז בצע.]';
+}
+// Watchdog: a bot that loops or runs far too long is stopped and asked to wrap up with what it has.
+function toolSig(t) { return t.name + ':' + JSON.stringify(t.input || {}).slice(0, 400); }
+function watchdogTick() {
+  const lim = wdMinutes();
+  for (const a of agents.values()) {
+    if (a.status !== 'running' || !procs.has(a.id) || a.paused || a.wdog) continue;
+    const waiting = a.teach || [...pending.values()].some(x => x.agentId === a.id) || a.act?.kind === 'consult';
+    if (!waiting) a.activeMs = (a.activeMs || 0) + 30000;
+    if (a.wrapUp) { if (a.activeMs > 6 * 60000) stopAgent(a); continue; }
+    if (!lim || waiting) continue;
+    const m = a.messages.at(-1); if (!m || m.role !== 'assistant') continue;
+    const tools = m.blocks.filter(b => b.type === 'tool');
+    const counts = new Map(); // browser actions (screenshots…) repeat legitimately — only the time budget applies to them
+    for (const t of tools) if (!t.name.startsWith('mcp__claude-in-chrome__')) counts.set(toolSig(t), (counts.get(toolSig(t)) || 0) + 1);
+    const rep = [...counts.entries()].find(([, n]) => n >= 4);
+    const last = tools.slice(-6);
+    let reason = null;
+    if (rep) reason = `הפעלת את אותה פעולה (${rep[0].split(':')[0].split('__').pop()}) ${rep[1]} פעמים עם אותם נתונים — נראה שנתקעת בלולאה`;
+    else if (last.length === 6 && last.every(t => t.isError)) reason = '6 הפעולות האחרונות שלך נכשלו ברצף';
+    else if (a.activeMs > lim * (a.chrome ? 1.5 : 1) * 60000) reason = `עבדת כבר ${Math.round(a.activeMs / 60000)} דקות על המשימה — יותר מהתקציב (${Math.round(lim * (a.chrome ? 1.5 : 1))} דק׳)`;
+    if (reason) wdIntervene(a, reason);
+  }
+}
+function wdIntervene(a, reason) {
+  const c = procs.get(a.id); if (!c) return;
+  const m = a.messages.at(-1), u = a.messages.at(-2);
+  a.wdog = { reason, opts: { deliver: u?.role === 'user' ? u.deliver : undefined, reportTo: m?.reportTo || null, handoffId: m?.handoffId || null, noReview: !!m?.noReview } };
+  logActivity({ kind: 'watchdog', agentId: a.id, personaId: a.personaId, channelId: a.channelId || null, title: a.title, text: reason });
+  try { host()?.notify?.('⏱ עצרתי בוט שנתקע', `${personaById(a.personaId)?.name || 'בוט'}: ${reason}`.slice(0, 140)); } catch {}
+  c.kill('SIGTERM'); setTimeout(() => { if (procs.get(a.id) === c) c.kill('SIGKILL'); }, 4000);
+}
+setInterval(() => { try { watchdogTick(); } catch (e) { console.error('watchdog', e); } }, 30000);
+// Lessons: a line under "## לקחים" in the bot's notes (injected into its system prompt — see lessonsOf).
+function appendLesson(p, line) {
+  const f = path.join(personaHome(p), 'AGENT_NOTES.md');
+  let t = ''; try { t = fs.readFileSync(f, 'utf8'); } catch {}
+  const l = `- ${String(line).replace(/^[-•*\s]+/, '').replace(/\s+/g, ' ').trim().slice(0, 300)} (${new Date().toISOString().slice(0, 10)})`;
+  const re = /^##\s*(?:לקחים|Lessons)[^\n]*\n[\s\S]*?(?=^##\s|(?![\s\S]))/im;
+  t = re.test(t) ? t.replace(re, s => s.replace(/\s*$/, '') + '\n' + l + '\n\n') : t.replace(/\s*$/, '') + `\n\n## לקחים\n${l}\n`;
+  fs.mkdirSync(personaHome(p), { recursive: true }); fs.writeFileSync(f, t.replace(/^\n+/, ''));
+}
+// 👍/👎 on an answer; a 👎 with a note becomes a lesson for that bot.
+async function recordFeedback(a, m, vote, note) {
+  m.feedback = vote ? { vote, note: note || '', ts: Date.now() } : null;
+  saveNow(a); emitAgent(a); broadcast({ type: 'full', agent: a });
+  for (const ch of channels) for (const e of ch.log || []) if (e.kind === 'reply' && e.agentId === a.id && e.msgTs === m.ts) { e.feedback = m.feedback; saveChannels(); }
+  const p = personaById(a.personaId);
+  logActivity({ kind: 'feedback', agentId: a.id, personaId: a.personaId, vote, text: note || (vote === 'up' ? '👍' : vote === 'down' ? '👎' : 'בוטל') });
+  if (vote !== 'down' || !note || !p) return null;
+  const i = a.messages.indexOf(m), q = [...a.messages.slice(0, i)].reverse().find(x => x.role === 'user')?.text || '';
+  const out = await runQuick(`An AI agent (role: ${String(p.role || p.name).replace(/\s+/g, ' ').slice(0, 200)}) answered a user, and the user said the answer was not good.
+
+User's request:
+"""${q.slice(0, 1500)}"""
+Agent's answer:
+"""${answerWithData(m).slice(0, 2500)}"""
+User's complaint:
+"""${note.slice(0, 800)}"""
+
+Write ONE short, actionable lesson for the agent so this does not happen again — in Hebrew, starting with what to do (e.g. "תמיד…", "לפני…", "לא…"), specific to this kind of task, max 25 words. Output only the lesson.`, 40000, SONNET);
+  const lesson = out.split('\n').map(s => s.trim()).filter(Boolean)[0];
+  if (lesson) { appendLesson(p, lesson); logActivity({ kind: 'memory', personaId: p.id, text: 'לקח חדש: ' + lesson }); }
+  return lesson || null;
+}
+// Scorecard per bot (from the activity log).
+function scorecard(days = 30) {
+  const since = Date.now() - days * 864e5, ev = activity.filter(x => x.ts > since);
+  return personas.map(p => {
+    const fin = ev.filter(x => x.personaId === p.id && ['done', 'error', 'stopped'].includes(x.kind) && !['reflect', 'scan', 'watchdog'].includes(x.via));
+    const d = fin.map(x => x.durationMs).filter(Boolean).sort((x, y) => x - y);
+    const fb = ev.filter(x => x.kind === 'feedback' && x.personaId === p.id), rv = ev.filter(x => x.kind === 'review' && x.of === p.id);
+    return { personaId: p.id, turns: fin.length, errors: fin.filter(x => x.kind === 'error').length, medianMs: d.length ? d[Math.floor(d.length / 2)] : null,
+      up: fb.filter(x => x.vote === 'up').length, down: fb.filter(x => x.vote === 'down').length,
+      reviewsOk: rv.filter(x => x.verdict === 'ok').length, reviewsFix: rv.filter(x => x.verdict === 'fix').length,
+      watchdog: ev.filter(x => x.kind === 'watchdog' && x.personaId === p.id).length,
+      asked: ev.filter(x => x.kind === 'consult' && x.personaId === p.id).length, consulted: ev.filter(x => x.kind === 'consult' && (x.to || []).includes(p.id)).length,
+      lastTs: fin.at(-1)?.ts || null, model: p.model };
+  });
+}
+// Weekly reflection: each bot that worked this week reviews its corrections, review notes and failures, and tidies its notes.
+let reflecting = false;
+const waitTurn = a => new Promise(r => { if (!turnWaiters.has(a.id)) turnWaiters.set(a.id, []); turnWaiters.get(a.id).push(() => r()); });
+async function runReflection(trigger = 'schedule') {
+  if (reflecting) return false;
+  reflecting = true; appSettings.lastReflectAt = Date.now(); saveSettings();
+  logActivity({ kind: 'reflect', text: trigger === 'manual' ? 'סיכום שבועי (ידני)' : 'סיכום שבועי' });
+  try {
+    const since = Date.now() - 7 * 864e5, card = scorecard(7);
+    let n = 0;
+    for (const p of personas) {
+      const s = card.find(x => x.personaId === p.id);
+      const fbDown = activity.filter(x => x.ts > since && x.kind === 'feedback' && x.personaId === p.id && x.vote === 'down');
+      const fixes = channels.flatMap(ch => (ch.log || []).filter(e => e.kind === 'review' && e.of === p.id && e.verdict === 'fix' && e.ts > since).map(e => `${pName(e.by)}: ${e.text}`));
+      const wd = activity.filter(x => x.ts > since && x.kind === 'watchdog' && x.personaId === p.id);
+      const titles = activity.filter(x => x.ts > since && x.kind === 'done' && x.personaId === p.id).slice(-12).map(x => x.title).filter(Boolean);
+      if (!s.turns && !fbDown.length && !fixes.length) continue;
+      const prompt = `[🪞 סיכום שבועי] זה הזמן ללמוד מהשבוע שלך. אף אחד לא מחכה לתשובה — זו עבודה על הזיכרון שלך.
+
+מה קרה השבוע:
+- ${s.turns} משימות${s.errors ? `, ${s.errors} נכשלו` : ''}${s.watchdog ? `, ${s.watchdog} נעצרו ע״י השומר (לולאה או זמן ארוך)` : ''}${s.medianMs ? `, זמן חציוני ${Math.round(s.medianMs / 6000) / 10} דק׳` : ''}
+- 👍 ${s.up} · 👎 ${s.down} · ביקורות עמיתים: ${s.reviewsOk} אישרו, ${s.reviewsFix} עם הערות
+${titles.length ? `- דוגמאות למשימות: ${titles.join(' | ')}\n` : ''}${fbDown.length ? `\nמה המשתמש לא אהב:\n${fbDown.map(x => '- ' + x.text).join('\n')}\n` : ''}${fixes.length ? `\nהערות שקיבלת מעמיתים:\n${fixes.slice(-8).map(x => '- ' + x.replace(/\s+/g, ' ').slice(0, 500)).join('\n')}\n` : ''}${wd.length ? `\nפעמים שנעצרת:\n${wd.map(x => `- ${x.title || ''}: ${x.text}`).join('\n')}\n` : ''}
+מה לעשות (רק קבצים — בלי מייל, סלאק או כל כלי חיצוני):
+1. קרא את AGENT_NOTES.md שלך.
+2. עדכן את "## לקחים": הוסף לקחים חדשים מהשבוע — רק מה שבאמת ימנע טעות או יחסוך זמן; אחד כפולים; מחק מה שכבר לא נכון. עד 15 שורות קצרות, החשוב ביותר למעלה.
+3. סדר את שאר הקובץ: מחק מידע ישן או כפול, שמור מזהים, החלטות והעדפות. עד ~80 שורות.
+4. עובדות קבועות שכל הצוות צריך (מזהים, לינקים, שמות שדות) — העבר ל-${FACTS_FILE} (שורה לעובדה, עם מקור ותאריך).
+5. בסוף כתוב 2 שורות: מה למדת השבוע ומה תעשה אחרת.`;
+      const a = createAgent({ prompt, title: '🪞 סיכום שבועי', personaId: p.id, model: SONNET, permissionMode: 'auto', source: 'reflect', chrome: false });
+      const w = waitTurn(a); runTurn(a, prompt, { display: '🪞 סיכום שבועי — לומד מהשבוע', via: 'reflect' }); saveNow(a);
+      await w; n++;
+    }
+    const chief = personas.find(p => p.handle === 'chief') || personas.find(p => /ראש מטה|chief of staff/i.test(p.name));
+    if (chief) {
+      const month = scorecard(30);
+      const rows = month.map(x => { const p = personaById(x.personaId); return `- ${p.name} (@${p.handle || p.id}, ${p.model}): ${x.turns} משימות, ${x.errors} שגיאות, ${x.watchdog} נעצרו, 👍${x.up} 👎${x.down}, ביקורות ✓${x.reviewsOk} ✗${x.reviewsFix}, חציון ${x.medianMs ? Math.round(x.medianMs / 6000) / 10 + ' דק׳' : '—'}${x.lastTs ? '' : ' — לא עבד החודש'}`; }).join('\n');
+      const prompt = `[🪞 סקירת צוות שבועית] כרטיס הביצועים של הבוטים ב-30 הימים האחרונים:
+${rows}
+
+התפקיד שלך: למצוא עד 2 שיפורים שהכי ישפרו את הצוות — למשל לחדד תפקיד של בוט שמקבל הרבה 👎 או הערות, לאחד או להסיר בוטים שלא עובדים, לשנות מודל לבוט שעושה רק משימות פשוטות, או בוט חסר. לכל שיפור — כרטיס הצעה אחד עם mcp__agent-hub__suggest (כותרת קצרה + מה בדיוק לשנות ולמה, עם המספרים). אם הכל טוב — אל תציע כלום. בסוף: שורה אחת לסיכום.`;
+      const a = createAgent({ prompt, title: '🪞 סקירת צוות', personaId: chief.id, model: SONNET, permissionMode: 'auto', source: 'reflect', chrome: false });
+      const w = waitTurn(a); runTurn(a, prompt, { display: '🪞 סקירת צוות שבועית', via: 'reflect' }); saveNow(a);
+      await w;
+    }
+    if (n) try { host()?.notify?.('🪞 הבוטים סיכמו את השבוע', `${n} בוטים עדכנו לקחים וסידרו את הזיכרון שלהם`); } catch {}
+    return true;
+  } finally { reflecting = false; }
+}
+
 // Peer review: after a bot answers the user in a group, a teammate checks it; real problems go back to the author to fix.
 function lastUserText(ch) { return [...(ch.log || [])].reverse().find(x => x.kind === 'user')?.text || ''; }
 async function peerReview(ch, a, msg) {
@@ -769,7 +935,7 @@ async function peerReview(ch, a, msg) {
   const fix = r.ok && /^\W*FIX\b/i.test(t), ok = r.ok && /^\W*LGTM\b/i.test(t);
   Object.assign(entry, { verdict: !r.ok ? 'failed' : fix ? 'fix' : 'ok', text: (r.ok ? t.replace(/^\W*(FIX|LGTM)\b[:\s—-]*/i, '') : '').slice(0, 3000), ts2: Date.now() });
   saveChannels();
-  logActivity({ kind: 'review', personaId: rev.id, channelId: ch.id, text: `${rev.name} → ${author.name}: ${fix ? 'הערות' : ok ? 'אישר' : r.ok ? 'הערה' : 'לא הצליח לבדוק'}` });
+  logActivity({ kind: 'review', personaId: rev.id, of: author.id, verdict: entry.verdict, channelId: ch.id, text: `${rev.name} → ${author.name}: ${fix ? 'הערות' : ok ? 'אישר' : r.ok ? 'הערה' : 'לא הצליח לבדוק'}` });
   if (fix) sendToMember(ch, author, `[ביקורת עמיתים מ${rev.name}] על התשובה האחרונה שלך למשתמש:\n${entry.text}\n\nשקול את ההערות ברצינות (בדוק בכלים אם צריך): מה שנכון — תקן; מה שלא — הסבר במשפט אחד למה. ואז כתוב למשתמש את התשובה המעודכנת והמלאה, באותו סגנון קצר. אם ההערה חשפה טעות שעלולה לחזור — הוסף לקח של שורה ל-"## לקחים" ב-AGENT_NOTES.md שלך.`, { display: `🔍 ${rev.name}: הערות לשיפור`, noReview: true });
 }
 
@@ -855,7 +1021,7 @@ function runTurn(a, prompt, opts = {}) {
   a.status = 'running';
   a.updatedAt = Date.now();
   delete a.interrupted;
-  a.consultN = 0;
+  a.consultN = 0; a.activeMs = 0; a.wrapUp = !!opts.wrapUp; a.wdog = null;
   const startedAt = Date.now();
   broadcast({ type: 'full', agent: a });
   emitAgent(a);
@@ -886,7 +1052,7 @@ function runTurn(a, prompt, opts = {}) {
     const chm = a.channelId && channels.find(c => c.id === a.channelId);
     if (chm && (a.member || a.parentId) && !(a.interrupted && !finalText(msg))) {
       const tools = msg.blocks.filter(b => b.type === 'tool');
-      logToChannel(chm, { kind: 'reply', personaId: a.personaId, agentId: a.id, text: answerWithData(msg) || msg.error || '', status: a.status, actions: tools.length, tools: [...new Set(tools.map(t => t.name))].slice(0, 8), handoffId: msg.handoffId || null });
+      logToChannel(chm, { kind: 'reply', personaId: a.personaId, agentId: a.id, text: answerWithData(msg) || msg.error || '', status: a.status, actions: tools.length, tools: [...new Set(tools.map(t => t.name))].slice(0, 8), handoffId: msg.handoffId || null, msgTs: msg.ts, model: msg.model || null });
       // peer review: answers meant for the user (not results going back to an assigner, not "I assigned it" turns) get checked by a teammate
       if (a.member && a.status === 'idle' && !msg.reportTo && !msg.noReview && chm.peerReview !== false && chm.members.length > 1 && memPressure < 4
         && !tools.some(t => /group_assign/.test(t.name)) && !(a.queue || []).length) peerReview(chm, a, msg).catch(e => console.error('review', e));
@@ -960,23 +1126,40 @@ function runTurn(a, prompt, opts = {}) {
     child.on('close', code => {
       procs.delete(a.id);
       busyChanged();
-      if (a.status === 'running') {
+      const wd = a.status === 'running' && a.wdog;
+      if (wd) { a.status = 'stopped'; msg.wdog = wd.reason; }
+      else if (a.status === 'running') {
         if (code === 0) a.status = 'idle';
         else { a.status = 'error'; if (!msg.error) msg.error = stderr.trim().split('\n').slice(-6).join('\n') || `התהליך הסתיים עם קוד ${code}`; }
       }
+      a.wdog = null;
       finish();
       setTimeout(nextSlot, 200);
+      // watchdog: the bot was stopped for looping / running too long → one short turn to wrap up with what it has
+      if (wd) setTimeout(() => { if (agents.has(a.id) && a.status !== 'running') runTurn(a, `[⏱ השומר של Agent Hub] עצרתי אותך כי ${wd.reason}.\nאל תמשיך לחפש. כתוב עכשיו תשובה סופית עם מה שכבר יש לך: מה הושלם, מה לא ולמה, ומה הצעד הבא שאתה מציע (אפשר להציע להמשיך בדרך אחרת). אל תפעיל עוד כלים אלא אם זה ממש הכרחי לסיום. אם יש כאן לקח (למשל גישה שלא עובדת) — הוסף שורה ל-"## לקחים" ב-AGENT_NOTES.md.`, { display: '⏱ השומר עצר — מסכם עם מה שיש', via: 'watchdog', wrapUp: true, ...wd.opts }); }, 600);
     });
   };
   // memory guard: wait for a free slot instead of starting yet another claude process
-  if (procs.size >= maxParallel()) { slotWait.push({ a, start, finish }); broadcastQueue(); }
-  else start();
+  const launch = () => { if (procs.size >= maxParallel()) { slotWait.push({ a, start, finish }); broadcastQueue(); } else start(); };
+  // smart model: the bot's default model, unless this turn is clearly simple (→ Sonnet) or hard (→ Opus)
+  const pp = personaById(a.personaId);
+  const route = smartModelOn() && pp && a.model === pp.model && !['reflect', 'watchdog', 'resume'].includes(opts.via) && a.source !== 'scan' && !a.teach;
+  if (!route) return launch();
+  a.act = { kind: 'thinking' }; emitAgent(a);
+  pickModel(a, pp, opts.display || prompt).then(r => {
+    if (a.status !== 'running' || a.routeCancel) { a.routeCancel = false; if (a.status === 'running') a.status = 'stopped'; return finish(); }
+    const k = args.indexOf('--model'); if (k >= 0 && r.model) args[k + 1] = r.model;
+    msg.model = r.model || a.model; if (r.level) msg.level = r.level;
+    if (r.level === 'hard' && !r.reused && opts.via !== 'consult') prompt += planNote(a);
+    emitMsg(a, mi); launch();
+  }).catch(() => launch());
 }
 function stopAgent(a) {
   const c = procs.get(a.id);
   a.queue = [];
   const w = slotWait.findIndex(x => x.a === a);
   if (w >= 0 && !c) { const [it] = slotWait.splice(w, 1); a.status = 'stopped'; a.act = null; it.finish(); broadcastQueue(); return; }
+  if (!c && w < 0 && a.status === 'running') { a.routeCancel = true; a.status = 'stopped'; } // still choosing a model
   if (c && a.paused) { try { c.kill('SIGCONT'); } catch {} a.paused = false; }
   if (c) { a.status = 'stopped'; c.kill('SIGTERM'); setTimeout(() => { if (procs.get(a.id) === c) c.kill('SIGKILL'); }, 4000); }
   emitAgent(a);
@@ -1362,6 +1545,11 @@ function tick() {
     const [h, m] = String(pa.time || '08:10').split(':').map(Number), due = new Date(now).setHours(h, m, 0, 0), d = new Date(now).getDay();
     if (now >= due && now - due < CATCH_UP_MS && (!pa.days?.length || pa.days.includes(d)) && (appSettings.lastScanAt || 0) < due) runScan('schedule');
   }
+  const rf = reflectConf();
+  if (rf.enabled && claudeFound && PORT_ACTUAL && memPressure < 4 && !reflecting && new Date(now).getDay() === rf.day) {
+    const [h, m] = String(rf.time || '16:00').split(':').map(Number), due = new Date(now).setHours(h, m, 0, 0);
+    if (now >= due && now - due < 6 * 3600e3 && (appSettings.lastReflectAt || 0) < due) runReflection('schedule').catch(e => console.error('reflect', e));
+  }
   const sc = stConf();
   if (sc.enabled && claudeFound && PORT_ACTUAL && memPressure < 4 && !stSyncing && (!sc.days?.length || sc.days.includes(new Date(now).getDay()))) {
     for (const tm of sc.times || []) {
@@ -1393,7 +1581,7 @@ function settings() {
     isApp: !!host(), launchAtLogin: !!host()?.getLoginItem?.(),
     approvals: appSettings.approvals !== false, sensitiveTools: SENSITIVE_TOOLS, approvalCats: approvalCats(),
     keepAwake: appSettings.keepAwake || 'routines', autoResume: appSettings.autoResume !== false, port: PORT_ACTUAL,
-    askFirst: appSettings.askFirst || '', proactive: proactive(), maxParallel: Number(appSettings.maxParallel) || 3, memPressure, lastScanAt: appSettings.lastScanAt || null,
+    askFirst: appSettings.askFirst || '', proactive: proactive(), smartModel: smartModelOn(), watchdog: wdMinutes(), reflect: reflectConf(), lastReflectAt: appSettings.lastReflectAt || null, maxParallel: Number(appSettings.maxParallel) || 3, memPressure, lastScanAt: appSettings.lastScanAt || null,
     slack: { enabled: !!s.enabled, hasBotToken: !!s.botToken, hasAppToken: !!s.appToken, allowedUsers: s.allowedUsers || [], ownerId: s.ownerId || '', ownerName: s.ownerName || '', state: slack.status() },
   };
 }
@@ -1525,9 +1713,21 @@ const server = http.createServer(async (req, res) => {
       });
     }
     // ---- memory center: shared profile, each bot's notes, goals ----
+    if (p === '/api/scorecard' && req.method === 'GET') return send(res, 200, { days: Number(url.searchParams.get('days')) || 30, rows: scorecard(Math.min(90, Number(url.searchParams.get('days')) || 30)), reflecting, lastReflectAt: appSettings.lastReflectAt || null });
+    if (p === '/api/reflect' && req.method === 'POST') { if (reflecting) return send(res, 409, { error: 'הסיכום השבועי כבר רץ' }); runReflection('manual').catch(e => console.error('reflect', e)); return send(res, 200, { ok: true }); }
+    if (p === '/api/memory/facts' && req.method === 'PUT') { const b = await body(req); fs.mkdirSync(SHARED_DIR, { recursive: true }); fs.writeFileSync(FACTS_FILE, String(b.text || '').slice(0, 60000)); logActivity({ kind: 'memory', text: 'עדכנת את העובדות של הצוות' }); return send(res, 200, { ok: true }); }
+    const fbm = p.match(/^\/api\/agents\/([a-f0-9]+)\/feedback$/);
+    if (fbm && req.method === 'POST') {
+      const a = agents.get(fbm[1]); if (!a) return send(res, 404, { error: 'not found' });
+      const b = await body(req);
+      const m = a.messages.find(x => x.role === 'assistant' && x.ts === Number(b.ts)); if (!m) return send(res, 404, { error: 'ההודעה לא נמצאה' });
+      const vote = ['up', 'down'].includes(b.vote) ? b.vote : null;
+      const lesson = await recordFeedback(a, m, vote, String(b.note || '').trim().slice(0, 800));
+      return send(res, 200, { ok: true, lesson });
+    }
     if (p === '/api/memory' && req.method === 'GET') {
       const stat = f => { try { return fs.statSync(f).mtimeMs; } catch { return null; } };
-      return send(res, 200, { about: readAbout(), aboutPath: ABOUT_FILE, aboutMtime: stat(ABOUT_FILE), shared: SHARED_DIR,
+      return send(res, 200, { about: readAbout(), aboutPath: ABOUT_FILE, aboutMtime: stat(ABOUT_FILE), shared: SHARED_DIR, facts: readFacts(), factsPath: FACTS_FILE, factsMtime: stat(FACTS_FILE),
         bots: personas.map(pp => { const f = path.join(personaHome(pp), 'AGENT_NOTES.md'); let t = ''; try { t = fs.readFileSync(f, 'utf8'); } catch {} return { personaId: pp.id, path: f, notes: t, mtime: stat(f) }; }) });
     }
     if (p === '/api/memory/about' && req.method === 'PUT') {
@@ -1617,6 +1817,9 @@ const server = http.createServer(async (req, res) => {
       if (typeof b.approvals === 'boolean') { appSettings.approvals = b.approvals; saveSettings(); }
       if (['off', 'routines', 'always'].includes(b.keepAwake)) { appSettings.keepAwake = b.keepAwake; saveSettings(); updateKeepAwake(); }
       if (typeof b.autoResume === 'boolean') { appSettings.autoResume = b.autoResume; saveSettings(); }
+      if (typeof b.smartModel === 'boolean') { appSettings.smartModel = b.smartModel; saveSettings(); }
+      if ([0, 10, 20, 30, 45].includes(Number(b.watchdog)) && b.watchdog !== null && b.watchdog !== '') { appSettings.watchdog = Number(b.watchdog); saveSettings(); }
+      if (b.reflect && typeof b.reflect === 'object') { const c = reflectConf(); appSettings.reflect = { enabled: typeof b.reflect.enabled === 'boolean' ? b.reflect.enabled : c.enabled, day: Number.isInteger(b.reflect.day) && b.reflect.day >= 0 && b.reflect.day <= 6 ? b.reflect.day : c.day, time: /^\d{2}:\d{2}$/.test(b.reflect.time) ? b.reflect.time : c.time }; saveSettings(); }
       if ([1, 2, 3, 4, 5, 6, 8].includes(Number(b.maxParallel))) { appSettings.maxParallel = Number(b.maxParallel); saveSettings(); nextSlot(); }
       if (typeof b.askFirst === 'string') { appSettings.askFirst = b.askFirst.trim().slice(0, 4000); saveSettings(); }
       if (b.slackTasks && typeof b.slackTasks === 'object') { const c = stConf(); appSettings.slackTasks = { ...(appSettings.slackTasks || {}), enabled: typeof b.slackTasks.enabled === 'boolean' ? b.slackTasks.enabled : c.enabled, notify: typeof b.slackTasks.notify === 'boolean' ? b.slackTasks.notify : c.notify }; saveSettings(); broadcast({ type: 'stasks', stasks: stasksPublic() }); }
