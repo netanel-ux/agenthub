@@ -219,9 +219,9 @@ function pendingCardHTML(it) {
       <div class="acts"><button class="approve" data-allow>צור את הסוכן</button><button class="ghost" data-deny>לא עכשיו</button><input class="inp" data-reason placeholder="למה לא / מה לשנות (לא חובה)" dir="auto" style="flex:1;min-width:160px"></div></div>`;
   }
   if (it.kind === 'question') {
-    return `<div class="pcard q" data-pend="${it.id}">${head}<div class="q-text" dir="auto">${esc(it.question)}</div>
+    return `<div class="pcard q" data-pend="${it.id}">${head}<div class="q-text md" dir="auto">${md(it.question)}</div>
       ${it.options?.length ? `<div class="opts">${it.options.map(o => `<button class="ghost" data-answer="${esc(o)}" style="padding:6px 14px;font-size:13.5px">${esc(o)}</button>`).join('')}</div>` : ''}
-      <div class="acts" style="align-items:flex-end"><textarea class="inp" data-free rows="2" placeholder="תשובה חופשית — אפשר להדביק גם טקסט ארוך (⌘+Enter לשליחה)" dir="auto" style="flex:1;min-height:44px;resize:vertical"></textarea><button class="approve" data-send-answer>שלח</button></div></div>`;
+      <div class="acts" style="align-items:flex-end"><textarea class="inp" data-free rows="2" placeholder="תשובה חופשית — אפשר להדביק גם טקסט ארוך (⌘+Enter לשליחה)" dir="auto" style="flex:1;min-height:44px;resize:vertical"></textarea><button class="approve" data-send-answer>שלח</button></div><div class="q-note">🧠 הבוט לא מנחש — הוא שואל. מה שתענה נשמר, וכל הצוות לא ישאל את זה שוב.</div></div>`;
   }
   const inp = it.input || {}, short = String(it.tool_name).split('__').pop();
   let fields = '';
@@ -358,7 +358,7 @@ function md(text) {
 
 /* ---------------- tools ---------------- */
 const CHROME_ACTIONS = { navigate: 'ניווט', computer: 'פעולה בדף', browser_batch: 'רצף פעולות', tabs_create_mcp: 'טאב חדש', tabs_close_mcp: 'סגירת טאב', tabs_context_mcp: 'טאבים', read_page: 'קריאת דף', get_page_text: 'קריאת טקסט', find: 'חיפוש בדף', form_input: 'מילוי טופס', javascript_tool: 'הרצת JS', file_upload: 'העלאת קובץ', resize_window: 'שינוי גודל', list_connected_browsers: 'דפדפנים מחוברים', select_browser: 'בחירת דפדפן', switch_browser: 'החלפת דפדפן', read_console_messages: 'קונסול', read_network_requests: 'בקשות רשת', gif_creator: 'הקלטת GIF', upload_image: 'העלאת תמונה' };
-const HUB_TOOLS = { show_dashboard: '📊 דשבורד',  delegate: '🤝 העברה לעמית', ask_human: '❓ שאלה אליך', list_agents: '👥 רשימת הצוות', save_skill: '💡 שמירת מיומנות', vault_get: '🔐 כספת', hub_activity: '📋 פעילות הצוות', propose_agent: '🧭 הצעת סוכן', propose_routine: '⏰ הצעת שגרה', teach_status: '🎓 צופה בך', group_assign: '🤝 העברה בקבוצה', group_post: '📣 עדכון לקבוצה', ask_teammate: '🤔 התייעצות עם עמית', recall: '🧠 חיפוש בשיחות קודמות', follow_up: '🔁 קביעת מעקב' };
+const HUB_TOOLS = { show_dashboard: '📊 דשבורד',  delegate: '🤝 העברה לעמית', ask_human: '❓ שאלה אליך', list_agents: '👥 רשימת הצוות', save_skill: '💡 שמירת מיומנות', vault_get: '🔐 כספת', hub_activity: '📋 פעילות הצוות', propose_agent: '🧭 הצעת סוכן', propose_routine: '⏰ הצעת שגרה', teach_status: '🎓 צופה בך', group_assign: '🤝 העברה בקבוצה', group_post: '📣 עדכון לקבוצה', ask_teammate: '🤔 התייעצות עם עמית', recall: '🧠 חיפוש בשיחות קודמות', follow_up: '🔁 קביעת מעקב', task_plan: '📋 תוכנית', task_step: '✔️ התקדמות בתוכנית' };
 function toolName(n) {
   if (n.startsWith('mcp__agent-hub__')) return HUB_TOOLS[n.split('__').pop()] || n.split('__').pop();
   if (n.startsWith('mcp__claude-in-chrome__')) { const act = n.split('__').pop(); return '🌐 Chrome · ' + (CHROME_ACTIONS[act] || act); }
@@ -1297,6 +1297,22 @@ function deliveryHTML(m, i) {
   if (d.status === 'sent') return `<span class="dlv sent" title="${esc([d.email, d.slack].filter(Boolean).join(' · '))}">${ICON.check} נשלח ל${what}</span>`;
   return `<span class="dlv failed" title="${esc(d.detail || '')}">${ICON.x} השליחה נכשלה${d.sent?.length ? ' (חלקית)' : ''}</span><button data-redeliver="${i}">שלח שוב</button>`;
 }
+// The bot's plan (task_plan) as a live checklist, progress from task_step
+function planOf(m) {
+  const bl = m.blocks || [], k = bl.map(b => b.type === 'tool' && /agent-hub__task_plan$/.test(b.name)).lastIndexOf(true);
+  if (k < 0) return null;
+  const inp = bl[k].input || {};
+  const steps = (Array.isArray(inp.steps) ? inp.steps : []).map(x => ({ text: String(typeof x === 'string' ? x : x?.text || ''), st: 'todo', note: '' }));
+  for (const b of bl.slice(k + 1)) if (b.type === 'tool' && /agent-hub__task_step$/.test(b.name)) { const x = steps[(Number(b.input?.step) || 0) - 1]; if (x) { x.st = b.input.status || 'doing'; x.note = b.input.note || ''; } }
+  return { goal: inp.goal || '', done: inp.done_when || '', unknowns: Array.isArray(inp.unknowns) ? inp.unknowns : [], steps };
+}
+function planHTML(pl, running) {
+  if (!pl || !pl.steps.length) return '';
+  const n = pl.steps.length, d = pl.steps.filter(x => x.st === 'done' || x.st === 'skipped').length;
+  const ic = { todo: '<i class="pl-o"></i>', doing: '<i class="spin p"></i>', done: '✓', skipped: '–', blocked: '!' };
+  const body = `${pl.goal ? `<div class="pl-goal" dir="auto">🎯 ${esc(pl.goal)}</div>` : ''}<ol>${pl.steps.map(x => `<li class="${x.st}"><span class="pl-i">${ic[x.st] || ic.todo}</span><span dir="auto">${esc(x.text)}${x.note ? `<small dir="auto">${esc(x.note)}</small>` : ''}</span></li>`).join('')}</ol>${pl.done ? `<div class="pl-done" dir="auto">✅ גמור כש: ${esc(pl.done)}</div>` : ''}`;
+  return `<details class="plan" ${running ? 'open' : ''}><summary>📋 <b>התוכנית</b><span class="pl-c">${d}/${n}${d === n ? ' ✓' : ''}</span><span class="pl-bar"><i style="width:${Math.round(100 * d / n)}%"></i></span></summary>${body}</details>`;
+}
 // 👍/👎 on an answer — a 👎 asks what was wrong, and that becomes a lesson for the bot
 function fbHTML(aid, m) {
   const v = m.feedback?.vote;
@@ -1313,6 +1329,7 @@ function msgHTML(m, i, a) {
   let work = '', run = [], answer = '';
   const flush = (active) => { if (run.length) { work += groupHTML(run, running, active, `${i}-${work.length}`); run = []; } };
   m.blocks.forEach((b, bi) => {
+    if (b.type === 'tool' && /agent-hub__task_(plan|step)$/.test(b.name)) return; // shown as the plan checklist
     if (b.type === 'tool') { run.push(b); return; }
     flush(false);
     if (bi > lastToolIdx) answer += `<div class="md" data-b="${bi}">${md(b.text)}</div>`;
@@ -1339,10 +1356,11 @@ function msgHTML(m, i, a) {
   }
   const err = (m.error ? `<div class="errbox" dir="auto">${esc(m.error)}</div>` : '') + (m.wdog ? `<div class="wd-note" dir="auto">⏱ השומר עצר כאן: ${esc(m.wdog)}. הבוט מסכם עם מה שיש.</div>` : '');
   const hasAns = !!(answer || dash);
-  const foot = !running && (m.durationMs || m.blocks.length || m.delivery) ? `<div class="msg-foot"><span class="hv">${m.ts ? fmtClock(m.ts + (m.durationMs || 0)) : ''}</span>${m.durationMs ? `<span class="hv">${fmtDur(m.durationMs)}</span>` : ''}${m.numTurns ? `<span class="hv">${m.numTurns} צעדים</span>` : ''}<span class="hv" title="${m.level ? 'נבחר אוטומטית לפי קושי המשימה' : ''}">${esc(modelLabel(m.actualModel || m.model))}${m.level ? ' · ' + ({ simple: 'משימה פשוטה', normal: 'משימה רגילה', hard: 'משימה מורכבת' }[m.level] || '') : ''}</span>${hasAns ? `<button class="hv" data-copy="${i}">${ICON.copy}העתק</button>` + fbHTML(a.id, m) : ''}${ansText.length > 1300 ? `<button class="hv" data-artopen="${i}">פתח בחלונית</button>` : ''}${isLast && a.status === 'idle' && hasAns ? `<button class="hv" data-skill title="הפוך את מה שהסוכן עשה כאן למיומנות שכל הסוכנים יוכלו לחזור עליה">💡 שמור כמיומנות</button>` : ''}${deliveryHTML(m, i)}${(m.decisions || []).map(d => `<span class="dec ${d.kind === 'question' ? 'answer' : d.decision}">${d.kind === 'question' ? '💬 ענית: ' + esc(String(d.answer || '').slice(0, 40)) : (d.decision === 'allow' ? '✓ אישרת: ' : '✗ דחית: ') + esc(actionLabel(d.tool_name))}</span>`).join('')}</div>` : '';
+  const foot = !running && (m.durationMs || m.blocks.length || m.delivery) ? `<div class="msg-foot"><span class="hv">${m.ts ? fmtClock(m.ts + (m.durationMs || 0)) : ''}</span>${m.durationMs ? `<span class="hv">${fmtDur(m.durationMs)}</span>` : ''}${m.numTurns ? `<span class="hv">${m.numTurns} צעדים</span>` : ''}<span class="hv" title="${m.level ? 'נבחר אוטומטית לפי קושי המשימה' : ''}">${esc(modelLabel(m.actualModel || m.model))}${m.level ? ' · ' + ({ simple: 'משימה פשוטה', normal: 'משימה רגילה', hard: 'משימה מורכבת' }[m.level] || '') : ''}</span>${hasAns ? `<button class="hv" data-copy="${i}">${ICON.copy}העתק</button>` + fbHTML(a.id, m) : ''}${ansText.length > 1300 ? `<button class="hv" data-artopen="${i}">פתח בחלונית</button>` : ''}${isLast && a.status === 'idle' && hasAns ? `<button class="hv" data-skill title="הפוך את מה שהסוכן עשה כאן למיומנות שכל הסוכנים יוכלו לחזור עליה">💡 שמור כמיומנות</button>` : ''}${deliveryHTML(m, i)}${(m.decisions || []).map(d => `<span class="dec ${d.kind === 'question' ? 'answer' : d.decision}">${d.kind === 'question' ? '💬 ענית: ' + esc(String(d.answer || '').slice(0, 40)) + (d.learned ? ` · 🧠 נשמר ${esc(d.learnedTo || '')}` : '') : (d.decision === 'allow' ? '✓ אישרת: ' : '✗ דחית: ') + esc(actionLabel(d.tool_name))}</span>`).join('')}</div>` : '';
   const p = personaOf(a.personaId);
   const av = `<div class="bot-av">${p ? personaAvatar(p, 28) : avatarHTML(null, running ? 'working' : 'idle', 28)}</div>`;
-  return `<div class="msg bot ${running ? 'running' : 'done'}" data-i="${i}">${av}<div class="bot-col">${work ? `<div class="work">${work}</div>` : ''}${bub}${dash}${outs}${err}${tail}${foot}</div></div>`;
+  const plan = planHTML(planOf(m), running);
+  return `<div class="msg bot ${running ? 'running' : 'done'}" data-i="${i}">${av}<div class="bot-col">${plan}${work ? `<div class="work">${work}</div>` : ''}${bub}${dash}${outs}${err}${tail}${foot}</div></div>`;
 }
 const TOOL_ICONS = [[/claude-in-chrome/, '🌐'], [/Gmail/, '📧'], [/Slack/, '💬'], [/Calendar/, '📅'], [/Drive|Docs|Sheets/, '📁'], [/Facebook/, '📣'], [/HubSpot/, '🧲'], [/monday/, '📋'], [/Apollo/, '🎯'], [/agent-hub__delegate|list_agents/, '🤝'], [/ask_human/, '❓'], [/show_dashboard/, '📊'], [/propose_agent/, '🧭'], [/vault/, '🔐'], [/^Bash$/, '⌨️'], [/^(Read|Grep|Glob|LS)$/, '📖'], [/^(Write|Edit|MultiEdit|NotebookEdit)$/, '✏️'], [/^Web(Search|Fetch)$/, '🔎'], [/^(Task|Agent)$/, '🤖'], [/^Skill$/, '💡'], [/^ToolSearch$/, '🧰']];
 const toolIcon = n => (TOOL_ICONS.find(([re]) => re.test(n)) || [0, '⚙️'])[1];
@@ -1351,7 +1369,7 @@ function verbOf(n) {
   if (/^(Read|Grep|Glob|LS)$/.test(n)) return '📖 קורא קבצים'; if (WRITE_TOOLS.test(n)) return '✏️ עורך קבצים';
   if (/^Web(Search|Fetch)$/.test(n)) return '🔎 מחפש ברשת'; if (/Gmail/.test(n)) return '📧 עובד ב‑Gmail'; if (/Slack/.test(n)) return '💬 עובד בסלאק';
   if (/Calendar/.test(n)) return '📅 בודק ביומן'; if (/Drive|Sheets|Docs/.test(n)) return '📁 עובד ב‑Drive'; if (/agent-hub__delegate/.test(n)) return '🤝 מעביר לעמית';
-  if (/group_assign/.test(n)) return '🤝 מעביר משימה בקבוצה'; if (/group_post/.test(n)) return '📣 מעדכן את הקבוצה'; if (/ask_teammate/.test(n)) return '🤔 מתייעץ עם עמית'; if (/agent-hub__recall/.test(n)) return '🧠 נזכר בשיחות קודמות'; if (/follow_up/.test(n)) return '🔁 קובע לעצמו מעקב';
+  if (/group_assign/.test(n)) return '🤝 מעביר משימה בקבוצה'; if (/group_post/.test(n)) return '📣 מעדכן את הקבוצה'; if (/ask_teammate/.test(n)) return '🤔 מתייעץ עם עמית'; if (/agent-hub__recall/.test(n)) return '🧠 נזכר בשיחות קודמות'; if (/follow_up/.test(n)) return '🔁 קובע לעצמו מעקב'; if (/task_plan/.test(n)) return '📋 בונה תוכנית'; if (/task_step/.test(n)) return '✔️ מתקדם בתוכנית';
   if (/ask_human/.test(n)) return '❓ שואל אותך'; if (/teach_status/.test(n)) return '🎓 צופה בך'; if (n === 'ToolSearch') return '🧰 טוען כלים'; if (/^(Task|Agent)$/.test(n)) return '🤖 מפעיל תת‑סוכן';
   if (/show_dashboard/.test(n)) return '📊 מכין דשבורד'; if (n === 'Skill') return '💡 משתמש במיומנות'; if (n.startsWith('mcp__')) return '🔌 עובד עם ' + n.split('__')[1].replace(/^claude_ai_/, '').replace(/_/g, ' ');
   return '⚙️ ' + n;
@@ -1501,6 +1519,9 @@ function heroSayText(a) {
     if (m?.role === 'assistant') {
       const lastB = m.blocks.at(-1);
       if (lastB?.type === 'text' && lastB.text.trim()) return lastLine(lastB.text);
+      const pl = planOf(m), cur = pl && (pl.steps.findIndex(x => x.st === 'doing') + 1 || pl.steps.findIndex(x => x.st === 'todo') + 1);
+      if (lastB?.type === 'tool' && /task_plan$/.test(lastB.name)) return '📋 בניתי תוכנית — מתחיל';
+      if (pl && cur && lastB?.type === 'tool') return `שלב ${cur}/${pl.steps.length}: ${pl.steps[cur - 1].text.slice(0, 60)}`;
       if (lastB?.type === 'tool') return verbOf(lastB.name) + '…';
       if (m.thinking) return '🤔 חושב…';
     }

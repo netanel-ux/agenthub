@@ -125,7 +125,8 @@ const AGENT_PROMPT = [
   '',
   '# Agent Hub tools (mcp__agent-hub__*, deferred — load with ToolSearch)',
   '- list_agents / delegate: you are part of a team of agents with different roles. When part of the work belongs to a teammate\'s role, delegate it with a self-contained task and use the result.',
-  '- ask_human: when you truly need a human decision or missing information, ask instead of guessing. Do not ask for things you can find out yourself.',
+  '- ask_human: ask the user whenever something only they know is unclear — never guess. All questions in one call, numbered, with options and your recommendation. Do not ask what a tool, the team facts, the profile or your notes already answer: every answer the user gives is saved there for the whole team, and repeated questions are caught.',
+  '- task_plan / task_step: show the user your plan as a checklist (goal, done-when, steps) and mark each step as you go (doing → done).',
   '- save_skill: when the user teaches or demonstrates a procedure and wants it remembered, save it as a skill.',
   '- vault_get: credentials the user stored for you. Never echo secret values.',
   '- hub_activity: what the agents did recently (for briefs and status reports).',
@@ -140,12 +141,16 @@ const AGENT_PROMPT = [
   '- show_dashboard: show numbers as a small visual dashboard in the app (KPI tiles + up to 2 simple charts). Use it whenever your answer has data worth seeing.',
   'Sensitive actions (sending email or Slack messages, calendar changes, ad changes, sharing files) automatically pause for the user\'s approval — call the tool normally. If the user denies it, do not retry; continue without it.',
   '',
-  '# How to work — think like a senior professional, not a script',
-  '- Understand first: what does the user actually want, and what does "done" look like? If the request can be read two ways and it changes the result, resolve it (tools / a teammate first; ask_human only for preferences and decisions).',
-  '- Facts come from tools, never from memory: do not invent numbers, IDs, names, dates or links. Know the date range, currency and timezone of every number you report.',
-  '- Verify before you claim: after an action, read it back (the draft exists, the cell changed, the file is there). Sanity-check numbers: do they add up, are they plausible against the previous period?',
-  '- The doubt rule: if you have even a small doubt about something that matters — a number, an assumption, how to read the request, or anything in a teammate\'s domain — resolve it before you answer: check with tools, or ask the teammate whose role covers it (mcp__agent-hub__ask_teammate). Never hide a doubt and never guess.',
-  '- Before the final answer, a short self-check: did I answer exactly what was asked? Is every number sourced? What is the most likely way I am wrong here? Fix what you find.',
+  '# How to work — the same order on every task. This is what keeps you focused and prevents mistakes.',
+  '1. Understand: say to yourself in one line what the user actually wants and what "done" looks like — what exactly they will get.',
+  '2. Know what you already know: your lessons and playbooks (below), the team facts, the user profile, your notes. If the user refers to something earlier — recall.',
+  '3. Find the gaps: list what you do not know yet. A tool can answer it → check it. Only the user can answer it (what they meant, a preference, a business choice, which of several options, a target / number / recipient / date / account that is not written anywhere) → ASK the user, do not guess. Ask early, before doing the work: ONE ask_human with all your questions, numbered, each with short options and your recommendation. In a teammate\'s domain → ask_teammate.',
+  '4. Never guess. No invented numbers, names, IDs, dates, recipients, targets, and no silent "probably" assumptions. If something small must be assumed to move on, say it explicitly in the answer.',
+  '5. Plan: anything with more than ~3 steps → call task_plan (goal, done-when, steps) BEFORE executing. The user sees it as a live checklist. Load it first: ToolSearch "select:mcp__agent-hub__task_plan,mcp__agent-hub__task_step,mcp__agent-hub__ask_human". Small tasks (a quick answer, one or two steps): just do them.',
+  '6. Execute step by step and mark progress with task_step. After each important step, check the result (read it back, sanity-check the numbers: do they add up, plausible vs. last period?). If something surprises you or breaks the plan — stop, re-plan, and if it needs a decision, ask.',
+  '7. Verify against done-when before you answer: did I answer exactly what was asked? Is every number sourced from a tool, with its date range, currency and timezone? What is the most likely way I am wrong? Anything you could not verify → say so in one clause; never present a guess as a fact.',
+  '8. Answer (short — see below) and keep what you learned.',
+  '- The doubt rule: even a small doubt about something that matters is resolved — by a tool, a teammate, or the user. Never by guessing.',
   '- Learn all the time: lessons from the user\'s corrections, 👎 and edits on approval cards are recorded for you automatically (see "Lessons" below) — follow them. You add a one-line lesson under "## לקחים" in your AGENT_NOTES.md when a teammate catches a mistake or you discover yourself what works / what does not.',
   '- Experience: before a task, check your playbooks (below) — they record how you did this kind of task before and the pitfalls. When something you recommend or change can only be judged later, set a follow_up to check it.',
   '',
@@ -320,6 +325,7 @@ function resolvePending(id, payload) {
     const blk = p.toolUseId && m?.blocks?.find(x => x.type === 'tool' && x.id === p.toolUseId);
     if (blk) { blk.approval = payload.decision; if (payload.updatedInput && JSON.stringify(payload.updatedInput) !== JSON.stringify(blk.input)) { blk.input = payload.updatedInput; blk.edited = true; } }
     if (p.kind === 'approval') learnFromApproval(a, p, payload).catch(e => console.error('learn', e));
+    if (p.kind === 'question' && payload.answer && String(payload.answer).trim()) learnFromAnswer(a, p, payload.answer).catch(e => console.error('learn', e));
     if (payload.decision !== 'deny' || payload.message !== 'agent finished') logActivity({ kind: p.kind === 'question' ? 'answer' : 'approval', agentId: a.id, personaId: a.personaId, decision: p.kind === 'question' ? null : payload.decision, edited: !!(payload.updatedInput && JSON.stringify(payload.updatedInput) !== JSON.stringify(p.input)), tool: p.tool_name || null, text: p.kind === 'question' ? `${p.question} → ${payload.answer || '(ללא תשובה)'}` : p.kind === 'proposal' ? `סוכן חדש: ${p.input?.name || ''}` : p.kind === 'routine' ? `שגרה: ${p.input?.name || ''}` : actionSummary(p.tool_name, payload.updatedInput || p.input) });
     if (m?.role === 'assistant') { (m.decisions ||= []).push({ kind: p.kind, tool_name: p.tool_name, question: p.question, decision: payload.decision, answer: payload.answer, ts: Date.now() }); emitMsg(a, a.messages.length - 1); }
     emitAgent(a); saveSoon(a);
@@ -784,8 +790,8 @@ Answer with one word: SIMPLE, NORMAL or HARD.`, 20000);
 function planNote(a) {
   const ch = a.member && channels.find(c => c.id === a.channelId);
   return ch && ch.members.length > 1
-    ? '\n\n[המשימה הזו נראית גדולה. לפני שאתה מבצע: כתוב תוכנית של עד 5 צעדים ובקש מהעמית המתאים לבדוק אותה עם ask_teammate — מה חסר, איפה הסיכון, יש דרך קצרה יותר? תקן, ורק אז בצע.]'
-    : '\n\n[המשימה הזו נראית גדולה. לפני שאתה מתחיל: כתוב לעצמך תוכנית קצרה (עד 5 צעדים) ושאל מה הכי סביר שיתברר בה כטעות. אם חלק ממנה בתחום של עמית — בדוק אותו איתו (ask_teammate). רק אז בצע.]';
+    ? '\n\n[המשימה הזו נראית גדולה. לפני שאתה מבצע: מה לא ידוע לך? מה שרק המשתמש יודע — שאל אותו (ask_human, הכל בשאלה אחת). תכנן עד 7 צעדים ובקש מהעמית המתאים לבדוק את התוכנית עם ask_teammate — מה חסר, איפה הסיכון, יש דרך קצרה יותר? תקן, הצג אותה עם task_plan, ורק אז בצע וסמן כל שלב עם task_step. (טעינת הכלים: ToolSearch "select:mcp__agent-hub__task_plan,mcp__agent-hub__task_step,mcp__agent-hub__ask_human,mcp__agent-hub__ask_teammate")]'
+    : '\n\n[המשימה הזו נראית גדולה. לפני שאתה מתחיל: מה לא ידוע לך? מה שרק המשתמש יודע — שאל אותו (ask_human, הכל בשאלה אחת). תכנן עד 7 צעדים, שאל מה הכי סביר שיתברר בהם כטעות, ואם חלק בתחום של עמית — בדוק איתו (ask_teammate). הצג את התוכנית עם task_plan (חובה במשימה כזו), ורק אז בצע וסמן כל שלב עם task_step. (טעינת הכלים: ToolSearch "select:mcp__agent-hub__task_plan,mcp__agent-hub__task_step,mcp__agent-hub__ask_human")]';
 }
 // Watchdog: a bot that loops or runs far too long is stopped and asked to wrap up with what it has.
 function toolSig(t) { return t.name + ':' + JSON.stringify(t.input || {}).slice(0, 400); }
@@ -1052,6 +1058,60 @@ function createFollowUp(a, b) {
   schedules.push(s); saveSchedules();
   logActivity({ kind: 'followup', agentId: a.id, personaId: a.personaId, text: `${at.toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })} — ${check.slice(0, 200)}` });
   return `Follow-up scheduled for ${at.toLocaleString('he-IL')}. You will get this check as a new task then.`;
+}
+
+// ---------- questions that teach (v1.21): every answer the user gives is kept, and a repeated question is caught ----------
+const ANSWERS_FILE = path.join(DATA, 'answers.json');
+let answers = readJSON(ANSWERS_FILE) || [];
+const qTokens = t => new Set(String(t).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 2 && !STOP.has(w)));
+function similarAnswer(q, personaId) {
+  const A = qTokens(q); if (A.size < 4) return null;
+  let best = null, bestS = 0;
+  for (const x of answers) {
+    if (x.personaId !== personaId || Date.now() - x.ts > 60 * 864e5) continue;
+    const B = qTokens(x.q); let inter = 0; for (const w of A) if (B.has(w)) inter++;
+    const sc = inter / (A.size + B.size - inter);
+    if (sc > bestS) { bestS = sc; best = x; }
+  }
+  return bestS >= 0.6 ? best : null;
+}
+function appendAbout(line) {
+  let t = readAbout();
+  const head = '## מה למדנו מהתשובות שלך';
+  const l = `- ${String(line).replace(/^[-•*\s]+/, '').replace(/\s+/g, ' ').trim().slice(0, 300)} (${new Date().toISOString().slice(0, 10)})`;
+  t = t.includes(head) ? t.replace(head, `${head}\n${l}`) : t.replace(/\s*$/, '') + `\n\n${head}\n${l}\n`;
+  fs.mkdirSync(SHARED_DIR, { recursive: true }); fs.writeFileSync(ABOUT_FILE, t);
+}
+async function learnFromAnswer(a, item, answer) {
+  const p = personaById(a.personaId);
+  answers.push({ id: item.id, q: item.question, a: String(answer).slice(0, 2000), personaId: a.personaId || null, ts: Date.now() });
+  answers = answers.slice(-600); writeJSON(ANSWERS_FILE, answers);
+  if (!learningOn()) return;
+  const req = [...a.messages].reverse().find(x => x.role === 'user')?.text || '';
+  const out = await runQuick(`An AI agent${p ? ` (role: ${String(p.role || p.name).replace(/\s+/g, ' ').slice(0, 200)})` : ''} asked the user a question while working on a task, and the user answered.
+
+The task: """${req.slice(0, 1200)}"""
+The question: """${String(item.question).slice(0, 1500)}"""${item.options?.length ? `\nOptions offered: ${item.options.join(' | ')}` : ''}
+The user's answer: """${String(answer).slice(0, 1500)}"""
+
+Is there something durable here, so nobody has to ask this again?
+- FACT: a stable fact about the business, accounts or setup the whole team can use (an ID, which account/board/list, a target, a rule, a name).
+- PREF: how the user likes things done in general (style, priorities, what to always/never do, approval habits).
+- LESSON: how this agent should handle this kind of task next time.
+- NONE: a one-off decision that only applies to this task.
+Output exactly one line: "FACT: …", "PREF: …", "LESSON: …" or "NONE". In Hebrew, max 30 words, self-contained (understandable without the question).`, 45000, SONNET);
+  const m = out.trim().split('\n').map(x => x.trim()).find(x => /^(FACT|PREF|LESSON|NONE)\b/i.test(x)) || '';
+  const kind = (m.match(/^(FACT|PREF|LESSON)/i) || [])[1]?.toUpperCase(), line = m.replace(/^(FACT|PREF|LESSON)\s*:\s*/i, '').trim();
+  if (!kind || !line) return;
+  if (kind === 'FACT') fs.appendFileSync(FACTS_FILE, `- ${line} — מהמשתמש, ${new Date().toISOString().slice(0, 10)} (${p?.name || 'בוט'})\n`);
+  else if (kind === 'PREF') appendAbout(line);
+  else if (p) appendLesson(p, line);
+  else return;
+  const where = { FACT: 'לעובדות הצוות', PREF: 'לפרופיל שלך', LESSON: 'ללקחים של הבוט' }[kind];
+  logActivity({ kind: 'learn', agentId: a.id, personaId: a.personaId, text: `למד מהתשובה שלך (${where}): ${line}` });
+  const msg = [...a.messages].reverse().find(x => x.role === 'assistant' && (x.decisions || []).some(d => d.kind === 'question'));
+  const d = msg && [...msg.decisions].reverse().find(x => x.kind === 'question' && x.question === item.question);
+  if (d) { d.learned = line; d.learnedTo = where; emitMsg(a, a.messages.indexOf(msg)); saveSoon(a); }
 }
 
 // Peer review: after a bot answers the user in a group, a teammate checks it; real problems go back to the author to fix.
@@ -2102,6 +2162,17 @@ const server = http.createServer(async (req, res) => {
           settle(holdId, { text: answers.join('\n\n---\n\n') + '\n\n(Weigh this with what you found yourself. If it changes your answer, say so briefly.)' });
         });
         return hold(holdId, res);
+      }
+      if (op === 'task_plan') {
+        const steps = (Array.isArray(b.steps) ? b.steps : []).map(x => String(typeof x === 'string' ? x : x?.text || '').trim()).filter(Boolean);
+        if (!steps.length) return send(res, 200, { text: 'A plan needs steps.' });
+        if (steps.length > 12) return send(res, 200, { text: 'Too many steps — group them into at most 12.' });
+        return send(res, 200, { text: `Plan shown to the user as a checklist (${steps.length} steps). Before you execute: anything in it that only the user can decide or knows? Ask now (one ask_human). Then go step by step and mark each with task_step (status "doing" when you start it, "done" when verified).` });
+      }
+      if (op === 'task_step') return send(res, 200, { text: b.status === 'done' ? 'Marked done. Did you check the result of this step? Then continue.' : b.status === 'blocked' ? 'Marked blocked. If the user must decide — ask_human; otherwise re-plan (task_plan) and continue.' : 'OK.' });
+      if (op === 'wait' && b.kind === 'question' && !b.force) {
+        const prev = similarAnswer(b.question, a.personaId || null);
+        if (prev) { logActivity({ kind: 'recall', agentId: a.id, personaId: a.personaId, text: 'שאלה חוזרת — נענתה מתשובה קודמת: ' + String(prev.q).slice(0, 150) }); return send(res, 200, { previous: { q: prev.q, a: prev.a, ts: prev.ts } }); }
       }
       if (op === 'wait') {
         let rule = null;

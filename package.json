@@ -1,6 +1,6 @@
 {
   "name": "agent-hub",
-  "version": "1.20.0",
+  "version": "1.21.0",
   "private": true,
   "description": "Local Grok-style agent hub that runs Claude Code agents on your Claude plan, with your MCP connectors, skills, schedules and email/Slack delivery",
   "type": "module",

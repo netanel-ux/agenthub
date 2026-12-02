@@ -976,3 +976,26 @@ body.party .bav:nth-child(3n) .face-g,body.party .item:nth-child(3n) .bav .face-
 /* v1.20 — learning */
 .msg.user .learned{margin-top:6px;font-size:12.5px;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:5px 10px;max-width:420px;margin-inline-start:auto}
 .pb-list .trow{width:100%}
+
+/* v1.21 — plan checklist + questions that teach */
+.plan{margin:2px 0 8px;border:1px solid var(--line);border-radius:14px;background:var(--surface);max-width:560px;overflow:hidden}
+.plan summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:9px 12px;font-size:13.5px}
+.plan summary::-webkit-details-marker{display:none}
+.plan .pl-c{color:var(--muted);font-variant-numeric:tabular-nums;font-size:12.5px}
+.plan .pl-bar{flex:1;height:4px;border-radius:99px;background:var(--line);overflow:hidden;max-width:160px;margin-inline-start:auto}
+.plan .pl-bar i{display:block;height:100%;background:#0aac23;border-radius:99px;transition:width .3s}
+.plan .pl-goal{padding:0 12px 6px;font-size:13.5px}
+.plan ol{list-style:none;margin:0;padding:0 12px 8px;display:flex;flex-direction:column;gap:5px}
+.plan li{display:flex;gap:9px;align-items:flex-start;font-size:13.5px;line-height:1.45;color:var(--muted)}
+.plan li.doing{color:var(--text);font-weight:500}
+.plan li.done{color:var(--text)}
+.plan li.done .pl-i{color:#0aac23}
+.plan li.blocked .pl-i{color:#eb6263}
+.plan li.skipped{text-decoration:line-through;opacity:.6}
+.plan .pl-i{width:16px;flex:none;text-align:center;font-weight:600}
+.plan .pl-o{display:inline-block;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--line2);margin-top:5px}
+.plan li small{display:block;color:var(--dim);font-weight:400;font-size:12px}
+.plan .pl-done{padding:6px 12px 10px;font-size:12.5px;color:var(--muted);border-top:1px solid var(--line)}
+.pcard .q-note{margin-top:8px;font-size:12px;color:var(--dim)}
+.pcard .q-text.md p{margin:3px 0}
+.pcard .q-text.md ol,.pcard .q-text.md ul{margin:4px 0;padding-inline-start:20px}

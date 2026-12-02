@@ -27,12 +27,12 @@ const TOOLS = [
   },
   {
     name: 'ask_human',
-    description: 'Ask the user a question and wait for the answer. Use ONLY when you need a human decision you cannot make yourself (a choice between options, missing information, a judgment call). The user may take a while to answer.',
+    description: 'Ask the user and wait for the answer. Use it whenever something that only the user knows is unclear — what they meant, a preference, a business choice, which option, a target/number/recipient/date/account that is not written anywhere. Never guess these. Ask early, before doing the work, with ALL your questions in one call (numbered; offer short options and say which you recommend). Do not ask what a tool, the team facts, the user profile or your notes already answer. Answers are remembered for the whole team.',
     inputSchema: {
       type: 'object',
       properties: {
         question: { type: 'string', description: 'The question, short and clear, in the user\'s language' },
-        options: { type: 'array', items: { type: 'string' }, description: 'Optional quick-reply options' },
+        force: { type: 'boolean', description: 'Ask even though a similar question was answered before (only if the situation changed)' }, options: { type: 'array', items: { type: 'string' }, description: 'Optional quick-reply options' },
       },
       required: ['question'],
     },
@@ -101,6 +101,16 @@ const TOOLS = [
     name: 'follow_up',
     description: "Schedule yourself to come back in N days and check whether something worked (a recommendation, a campaign/budget change, an automation, an outreach). At that time you get the check as a new task: verify the real result, tell the user briefly, and record what you learned. Use it whenever the effect of your work can only be judged later.",
     inputSchema: { type: 'object', properties: { days: { type: 'number', description: 'How many days from now (e.g. 1, 3, 7)' }, check: { type: 'string', description: 'Exactly what to check and how (IDs, metrics, what success looks like)' }, why: { type: 'string', description: 'Context: what was done and what you expect to happen' } }, required: ['days', 'check'] },
+  },
+  {
+    name: 'task_plan',
+    description: "Show the user your plan for this task as a live checklist: the goal, what 'done' means, and the steps. Use it for any task with more than ~3 steps, before executing (call it again if you re-plan). Then mark each step with task_step as you go.",
+    inputSchema: { type: 'object', properties: { goal: { type: 'string', description: 'One line: what the user will get' }, done_when: { type: 'string', description: 'How you will know it is done and correct' }, unknowns: { type: 'array', items: { type: 'string' }, description: 'What is still unknown and how you will resolve it (tool / teammate / ask the user)' }, steps: { type: 'array', items: { type: 'string' }, description: 'Concrete steps, in order (max 12)' } }, required: ['goal', 'steps'] },
+  },
+  {
+    name: 'task_step',
+    description: 'Mark progress on your plan: step number (1-based) and status — "doing" when you start it, "done" when finished AND checked, "skipped" or "blocked" with a short note.',
+    inputSchema: { type: 'object', properties: { step: { type: 'number' }, status: { type: 'string', enum: ['doing', 'done', 'skipped', 'blocked'] }, note: { type: 'string', description: 'Optional: a short result or why' } }, required: ['step', 'status'] },
   },
   {
     name: 'teach_status',
@@ -193,7 +203,8 @@ async function call(name, args = {}) {
       return JSON.stringify(out);
     }
     case 'ask_human': {
-      const r = await hubWait('wait', { kind: 'question', question: args.question, options: args.options || [] });
+      const r = await hubWait('wait', { kind: 'question', question: args.question, options: args.options || [], force: !!args.force });
+      if (r.previous) return `You asked the user a very similar question on ${new Date(r.previous.ts).toLocaleDateString('he-IL')}: "${r.previous.q}"\nThe user answered: "${r.previous.a}"\nUse that answer unless the situation clearly changed. If it did change, ask again with ask_human and force: true.`;
       return r.answer ? `The user answered: ${r.answer}` : 'The user dismissed the question without answering. Use your best judgment.';
     }
     case 'list_agents': return JSON.stringify((await hub('agents', {})).agents, null, 1);
@@ -206,6 +217,8 @@ async function call(name, args = {}) {
     case 'group_post': return (await hub('group_post', args)).text;
     case 'recall': return (await hub('recall', args)).text;
     case 'follow_up': return (await hub('follow_up', args)).text;
+    case 'task_plan': return (await hub('task_plan', args)).text;
+    case 'task_step': return (await hub('task_step', args)).text;
     case 'ask_teammate': return (await hubWait('ask_teammate', args)).text;
     case 'teach_status': return (await hub('teach', {})).text;
     case 'suggest': return (await hub('suggest', args)).text;
