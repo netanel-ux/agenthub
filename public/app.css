@@ -1105,3 +1105,14 @@ body.easy .bub,body.easy .md{line-height:1.7}
 .md pre[dir="rtl"]{direction:rtl;text-align:right;white-space:pre-wrap;font-family:inherit}
 .md pre[dir="rtl"] code{direction:rtl;unicode-bidi:normal;font-family:inherit;font-size:14px}
 .md code.he{direction:rtl;unicode-bidi:isolate;font-family:inherit}
+
+/* v1.26 — example requests per bot; compact sidebar on short screens */
+.ex-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:-4px 0 18px;width:100%}
+.ex-row .ex-t{font-size:13px;color:var(--muted);width:100%}
+.ex-row button{font-size:13.5px;padding:7px 14px;border-radius:999px;border:1px solid var(--line2);background:var(--surface);color:var(--text)}
+.ex-row button:hover{background:var(--surface2)}
+@media (max-height:760px){
+  .side .nav-pinned{display:grid;grid-template-columns:1fr 1fr;gap:2px;padding-top:4px}
+  .side .nav-pinned button{padding:6px 8px;font-size:13px}
+  .side .side-foot{padding:8px 12px}
+}

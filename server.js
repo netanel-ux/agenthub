@@ -2373,6 +2373,21 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true });
     }
     // ---- outputs (artifacts) of an agent ----
+    // "What you can ask me": 4 example requests for a bot, made once from its role (cached until the role changes)
+    const exm = p.match(/^\/api\/personas\/([a-f0-9]+)\/examples$/);
+    if (exm && req.method === 'GET') {
+      const pp = personaById(exm[1]); if (!pp) return send(res, 404, { error: 'not found' });
+      const h = crypto.createHash('sha1').update(String(pp.role || '') + pp.name).digest('hex').slice(0, 10);
+      if (pp.examples?.length && pp.examplesFor === h) return send(res, 200, { examples: pp.examples });
+      const about = readAbout().trim();
+      const out = await runQuick(`An AI assistant has this role:
+<role>${String(pp.role || pp.name).slice(0, 2500)}</role>
+${about ? `About the user it works for:\n<about>${about.slice(0, 1500)}</about>\n` : ''}
+Write 4 example requests the user could send it today — concrete, useful, typical for this role, each one short (max 9 words), written as the user would type them, in Hebrew. Output a JSON array of 4 strings only.`, 30000);
+      let ex = []; try { const i = out.indexOf('['), j = out.lastIndexOf(']'); ex = JSON.parse(out.slice(i, j + 1)).map(x => String(x).trim()).filter(Boolean).slice(0, 4); } catch {}
+      if (ex.length) { pp.examples = ex; pp.examplesFor = h; savePersonas(); }
+      return send(res, 200, { examples: ex });
+    }
     const fm = p.match(/^\/api\/personas\/([a-f0-9]+)\/files$/);
     if (fm && req.method === 'GET') {
       const pp = personaById(fm[1]);

@@ -40,7 +40,7 @@ function stateOfTask(a) {
 }
 const STATE_RANK = { waiting: 6, paused: 5, working: 4, thinking: 3, blocked: 2, done: 1, idle: 0 };
 function presence(personaId) {
-  const tasks = S.agents.filter(a => a.personaId === personaId);
+  const tasks = S.agents.filter(a => a.personaId === personaId && !['reflect', 'scan'].includes(a.source)); // internal runs aren't "what it did last"
   let best = { state: 'idle', task: null };
   for (const t of tasks) { const s = stateOfTask(t); if (STATE_RANK[s] > STATE_RANK[best.state]) best = { state: s, task: t }; }
   if (best.state === 'idle' && tasks[0]) best.task = tasks[0];
@@ -346,8 +346,20 @@ function freqText(f = {}) {
 }
 
 /* ---------------- markdown ---------------- */
+// "What you can ask me": example requests for a bot (made once on the server from its role); a tap fills the composer
+async function loadExamples(p) {
+  const el = $('#pEx'); if (!el) return;
+  let ex = S.exCache?.[p.id];
+  if (!ex) { el.innerHTML = '<span class="st-label"><i class="spin"></i> מכין רעיונות למה אפשר לבקש…</span>'; try { ex = (await api(`/api/personas/${p.id}/examples`)).examples || []; (S.exCache ||= {})[p.id] = ex; } catch { ex = []; } }
+  const cur = $('#pEx'); if (!cur || S.personaView !== p.id) return;
+  cur.innerHTML = ex.length ? `<span class="ex-t">💡 מה אפשר לבקש ממני:</span>${ex.map(x => `<button type="button" data-ex="${esc(x)}" dir="auto">${esc(x)}</button>`).join('')}` : '';
+  cur.querySelectorAll('[data-ex]').forEach(b => b.addEventListener('click', () => { const ta = $('#input'); if (!ta) return; ta.value = b.dataset.ex; ta.dispatchEvent(new Event('input')); ta.focus(); }));
+}
+// Last time a bot did something (internal runs don't count) — the sidebar and team are ordered by it
+function lastActive(pid) { let t = 0; for (const a of S.agents) if (a.personaId === pid && !['reflect', 'scan'].includes(a.source) && a.updatedAt > t) t = a.updatedAt; return t; }
+const byRecent = list => list.slice().sort((x, y) => (lastActive(y.id) - lastActive(x.id)) || ((y.createdAt || 0) - (x.createdAt || 0)));
 // A clean one-line description of a bot (no "אתה", no bracketed English that scrambles right-to-left text)
-function roleLine(p) { return String(p.role || '').split('\n').find(l => l.trim())?.replace(/^אתה\s+/, '').replace(/\s*\([^)]*\)?/g, '').replace(/[.:]\s*$/, '').trim().slice(0, 70) || ''; }
+function roleLine(p, max = 70) { const t = String(p.role || '').split('\n').find(l => l.trim())?.replace(/^אתה\s+/, '').replace(/\s*\([^)]*\)?/g, '').replace(/[.:]\s*$/, '').trim() || ''; return t.length > max ? t.slice(0, max).replace(/\s+\S*$/, '') + '…' : t; }
 function md(text) {
   let html;
   if (window.marked && window.DOMPurify) html = DOMPurify.sanitize(marked.parse(text || '', { gfm: true, breaks: true }));
@@ -411,7 +423,7 @@ function renderList() {
   setCnt('#schedCnt', on); setCnt('#pendCnt', pc, true); setCnt('#suggCnt', (S.suggestions || []).filter(x => x.status === 'new').length);
   document.querySelectorAll('.side [data-nav]').forEach(b => b.classList.toggle('on', { home: S.view === 'home', routines: S.view === 'schedules', artifacts: S.view === 'artifacts', activity: S.view === 'activity', memory: S.view === 'memory', settings: S.view === 'settings' }[b.dataset.nav] || false));
   const team = S.personas.length
-    ? S.personas.map(p => {
+    ? byRecent(S.personas).map(p => {
         const tasks = S.agents.filter(a => a.personaId === p.id);
         const run = tasks.filter(a => a.status === 'running').length, comp = tasks.some(computerActive);
         const pr = presence(p.id), tip = `${p.name} · ${PRESENCE_LABEL[pr.state]}${pr.task && ['working', 'thinking', 'waiting', 'paused', 'blocked'].includes(pr.state) ? '\n' + actText(pr.task) : ''}`;
@@ -743,7 +755,7 @@ function dashHTML() {
   const done = S.agents.filter(a => a.status !== 'running' && a.updatedAt >= since && !a.parentId && !a.channelId).slice(0, 8);
   const failed = done.filter(a => a.status === 'error').length;
   const team = S.personas.length ? `<div class="dash-sec"><div class="sec-h"><b>הצוות שלך</b><span>${S.personas.filter(p => ['working', 'thinking', 'waiting', 'paused'].includes(presence(p.id).state)).length} פעילים עכשיו</span></div>
-    <div class="roster">${S.personas.map(p => { const pr = presence(p.id); const ac = ['working', 'thinking', 'waiting', 'paused'].includes(pr.state) ? actText(pr.task) : pr.task ? `אחרון: ${pr.task.title}` : (roleLine(p)); return `<button class="mate" data-gop="${p.id}">${personaAvatar(p, 44)}<span class="info"><span class="nm" dir="auto">${esc(p.name)}</span><span class="st-label ${pr.state}">${PRESENCE_LABEL[pr.state]}</span><span class="ac" dir="auto" title="${esc(ac)}">${esc(ac)}</span></span></button>`; }).join('')}<button class="mate add" data-addp>+ בוט חדש</button></div></div>`
+    <div class="roster">${byRecent(S.personas).map(p => { const pr = presence(p.id); const ac = ['working', 'thinking', 'waiting', 'paused'].includes(pr.state) ? actText(pr.task) : pr.task ? `אחרון: ${pr.task.title}` : (roleLine(p)); return `<button class="mate" data-gop="${p.id}">${personaAvatar(p, 44)}<span class="info"><span class="nm" dir="auto">${esc(p.name)}</span><span class="st-label ${pr.state}">${PRESENCE_LABEL[pr.state]}</span><span class="ac" dir="auto" title="${esc(ac)}">${esc(ac)}</span></span></button>`; }).join('')}<button class="mate add" data-addp>+ בוט חדש</button></div></div>`
     : `<div class="dash-sec"><div class="sec-h"><b>הצוות שלך</b></div><button class="mate add" data-addp style="padding:18px">+ הגדר את הבוט הראשון — מתכנת, מנהל קמפיינים, עוזר אישי…</button></div>`;
   const brief = `<div class="dash-sec"><div class="sec-h"><b>${pend.length ? '✋ צריך אותך' : '✓ שום דבר לא מחכה לך'}</b><span>${pend.length ? `${pend.length === 1 ? 'בוט אחד צריך' : pend.length + ' בוטים צריכים'} תשובה או אישור כדי להמשיך` : ''}${done.length ? ` · ${done.length} משימות טופלו ב‑24 השעות האחרונות${failed ? ` (${failed} נכשלו)` : ''}` : ''}</span></div>
     <div id="pendList">${pend.map(pendingCardHTML).join('')}</div></div>`;
@@ -794,10 +806,11 @@ function renderPersona(id) {
       <button class="chip" id="pSched">${ICON.clock} משימה קבועה</button>
       <button class="chip" id="pEdit">✏️ מה הוא עושה</button></div>
     <div class="home" style="justify-content:flex-start;padding-top:7vh">
-      <div class="persona-head"><span id="pAv">${personaAvatar(p, 60)}</span><div style="min-width:0"><h1 dir="auto">${esc(p.name)}</h1><div class="role" dir="auto">${esc(firstLine)}</div><div class="st-label" id="pState"></div></div></div>
+      <div class="persona-head"><span id="pAv">${personaAvatar(p, 60)}</span><div style="min-width:0"><h1 dir="auto">${esc(p.name)}</h1><div class="role" dir="auto">${esc(roleLine(p, 400))}</div><div class="st-label" id="pState"></div></div></div>
       ${pageIntro('profile', 'זה הדף של הבוט: מה הוא עושה, השיחות איתו והשגרות שלו. כדי לדבר איתו — פשוט כתוב בתיבה למטה.')}
       <div class="task-list" id="pPend">${S.pending.filter(x => x.personaId === p.id).map(pendingCardHTML).join('')}</div>
       ${composerHTML(true)}
+      <div class="ex-row" id="pEx"></div>
       <div class="task-list" id="pTasks">${personaTasksHTML(p)}</div>
       <div class="task-list" id="pRoutines">${(() => { const rs = S.schedules.filter(x => x.personaId === p.id); return rs.length ? `<div class="section-t">⏰ השגרות של ${esc(p.name)} (${rs.length}/50)</div>` + rs.map(x => `<button class="trow" data-routine="${x.id}"><span class="dot ${x.enabled ? (x.lastStatus || 'idle') : 'stopped'}"></span><span class="tt" dir="auto">${esc(x.name)}</span><span class="tm">${esc(freqText(x.freq))}</span><span class="tm">${x.enabled && x.nextRunAt ? 'הבא: ' + fmtWhen(x.nextRunAt) : 'כבויה'}</span></button>`).join('') : ''; })()}</div>
       <div class="task-list" id="pFiles"></div>
@@ -805,9 +818,10 @@ function renderPersona(id) {
   updatePersonaLive();
   api(`/api/personas/${p.id}/files`).then(r => {
     const el = $('#pFiles'); if (!el || S.personaView !== p.id) return;
-    el.innerHTML = `<div class="section-t">📦 תוצרים — הקבצים בתיקייה של ${esc(p.name)}</div>` + (r.files.length ? `<div class="files">${r.files.slice(0, 20).map(f => `<button data-file="${esc(f.path)}" title="${esc(f.path)}"><span>${/\.(png|jpe?g|gif|webp)$/i.test(f.rel) ? '🖼' : /\.(pdf|docx?|pptx?|xlsx?|csv)$/i.test(f.rel) ? '📄' : /\.(md|txt)$/i.test(f.rel) ? '📝' : '📁'}</span><span class="fn">${esc(f.rel)}</span><span class="tm">${fmtWhen(f.mtime)}</span></button>`).join('')}</div>` : '<div class="hint-line">עוד אין קבצים. דוחות, קוד ומסמכים שהבוט ייצור יופיעו כאן.</div>');
+    el.innerHTML = `<div class="section-t">📦 קבצים ש${esc(p.name)} יצר</div>` + (r.files.length ? `<div class="files">${r.files.slice(0, 20).map(f => `<button data-file="${esc(f.path)}" title="${esc(f.path)}"><span>${/\.(png|jpe?g|gif|webp)$/i.test(f.rel) ? '🖼' : /\.(pdf|docx?|pptx?|xlsx?|csv)$/i.test(f.rel) ? '📄' : /\.(md|txt)$/i.test(f.rel) ? '📝' : '📁'}</span><span class="fn">${esc(f.rel)}</span><span class="tm">${fmtWhen(f.mtime)}</span></button>`).join('')}</div>` : '<div class="hint-line">עוד אין קבצים. דוחות, קוד ומסמכים שהבוט ייצור יופיעו כאן.</div>');
   }).catch(() => {});
   wireComposer(); wireTop(); renderList();
+  loadExamples(p);
   $('#pEdit').addEventListener('click', () => openPersonaEditor(p));
   $('#pReveal').addEventListener('click', () => api('/api/reveal', { method: 'POST', body: { path: p.cwd || `${S.workspaces}/agent-${p.handle || p.id}` } }).catch(e => toast(e.message)));
   $('#pSched').addEventListener('click', () => openSchedEditor(null, { personaId: p.id, model: p.model, permissionMode: p.permissionMode, effort: p.effort }));
@@ -1139,7 +1153,7 @@ async function renderArtifacts() {
     const r = await api('/api/artifacts');
     const icon = f => /\.(png|jpe?g|gif|webp|svg)$/i.test(f) ? '🖼' : /\.(pdf|docx?|pptx?)$/i.test(f) ? '📄' : /\.(csv|xlsx?)$/i.test(f) ? '📊' : /\.(md|txt)$/i.test(f) ? '📝' : /\.(html?)$/i.test(f) ? '🌐' : '🧩';
     const html = r.groups.filter(g => g.files.length).map(g => { const p = personaOf(g.personaId); return `<div class="dash-sec" style="margin-bottom:18px"><div class="sec-h">${p ? personaAvatar(p, 26) : '🤖'}<b dir="auto">${p ? esc(p.name) : 'משימות בלי בוט'}</b><span>${g.files.length} קבצים</span></div><div class="files">${g.files.map(f => `<button data-file="${esc(f.path)}" title="${esc(f.path)}"><span>${icon(f.rel)}</span><span class="fn">${esc(f.rel)}</span><span class="tm">${fmtWhen(f.mtime)}</span></button>`).join('')}</div></div>`; }).join('');
-    if (S.view === 'artifacts') $('#artBody').innerHTML = html || '<div class="empty">עוד אין תוצרים. דוחות, קוד ומסמכים שהסוכנים ייצרו — או ש"תשמור כקובץ" מכרטיס דוח — יופיעו כאן.</div>';
+    if (S.view === 'artifacts') $('#artBody').innerHTML = html || '<div class="empty">עוד אין קבצים. דוחות, קוד ומסמכים שהבוטים ייצרו — או ש"תשמור כקובץ" מכרטיס דוח — יופיעו כאן.</div>';
   } catch (e) { toast(e.message); }
 }
 function renderGeneral() {
