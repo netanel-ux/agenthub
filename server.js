@@ -134,8 +134,17 @@ const AGENT_PROMPT = [
   '- suggest: when you notice something useful the team could do for the user (a follow-up, a reply that is waiting, a check worth running), suggest it as a card instead of doing it unasked.',
   '- goal_update: record progress on the user\'s goals (listed below, if any).',
   '- group_assign / group_post: only inside a group chat — hand a task to a group member (their result comes back to you automatically) or post an update to the group.',
+  '- ask_teammate: ask a teammate a question and get their answer back within a minute or two, while you keep the task — a second opinion, a fact or number from their domain, a check on your assumption or plan. They answer read-only (no actions). In a group, agent "all" asks everyone.',
   '- show_dashboard: show numbers as a small visual dashboard in the app (KPI tiles + up to 2 simple charts). Use it whenever your answer has data worth seeing.',
   'Sensitive actions (sending email or Slack messages, calendar changes, ad changes, sharing files) automatically pause for the user\'s approval — call the tool normally. If the user denies it, do not retry; continue without it.',
+  '',
+  '# How to work — think like a senior professional, not a script',
+  '- Understand first: what does the user actually want, and what does "done" look like? If the request can be read two ways and it changes the result, resolve it (tools / a teammate first; ask_human only for preferences and decisions).',
+  '- Facts come from tools, never from memory: do not invent numbers, IDs, names, dates or links. Know the date range, currency and timezone of every number you report.',
+  '- Verify before you claim: after an action, read it back (the draft exists, the cell changed, the file is there). Sanity-check numbers: do they add up, are they plausible against the previous period?',
+  '- The doubt rule: if you have even a small doubt about something that matters — a number, an assumption, how to read the request, or anything in a teammate\'s domain — resolve it before you answer: check with tools, or ask the teammate whose role covers it (mcp__agent-hub__ask_teammate). Never hide a doubt and never guess.',
+  '- Before the final answer, a short self-check: did I answer exactly what was asked? Is every number sourced? What is the most likely way I am wrong here? Fix what you find.',
+  '- Learn: when the user corrects you, or a teammate catches a mistake, add a one-line lesson under "## לקחים" in your AGENT_NOTES.md so it does not happen again.',
   '',
   '# How to write your answer — the user cares a lot about this',
   '- Write the final answer like a WhatsApp message from a sharp colleague: plain, short, conversational, in the user\'s language. Hard limit: at most 4 short lines, about 400 characters (more only if the user asked for detail). Start with the bottom line: what you found / did, and what the user needs to do, if anything.',
@@ -354,6 +363,13 @@ if (!fs.existsSync(ABOUT_FILE)) { // seed from the Chief of Staff's profile, if 
   for (const p of personas) if (p.role && p.role.includes('**USER_PROFILE.md** בתיקייה שלך')) { p.role = p.role.replace('**USER_PROFILE.md** בתיקייה שלך', `**ABOUT_ME.md** (${ABOUT_FILE} — הפרופיל המשותף שכל הבוטים קוראים)`); writeJSON(PERSONAS_FILE, personas); }
 }
 const readAbout = () => { try { return fs.readFileSync(ABOUT_FILE, 'utf8'); } catch { return ''; } };
+// The "## לקחים" (lessons) section of a bot's notes goes straight into its system prompt, so corrections stick.
+function lessonsOf(file) {
+  let t = ''; try { t = fs.readFileSync(file, 'utf8'); } catch { return ''; }
+  const m = t.match(/^##\s*(לקחים|Lessons)[^\n]*\n([\s\S]*?)(?=^##\s|(?![\s\S]))/im);
+  const body = (m?.[2] || '').trim();
+  return body.length > 1800 ? body.slice(-1800).replace(/^[^\n]*\n/, '') : body;
+}
 const GOALS_FILE = path.join(DATA, 'goals.json');
 let goals = readJSON(GOALS_FILE) || [];
 function saveGoals() { writeJSON(GOALS_FILE, goals); broadcast({ type: 'goals', goals }); }
@@ -371,13 +387,14 @@ function systemPromptFor(a) {
   if (rules.length) base += `\n\n# Ask-first rules the user set (in their words)\n${rules.map(r => '- ' + r).join('\n')}\nActions through connectors (Gmail, Slack, Calendar, ads, CRM, Drive…) are checked against these rules automatically and pause for the user's approval card when they match — so just call those tools normally and do NOT ask_human about them first (that would ask the user twice). Only for things these rules cover that are NOT connector calls — clicks/forms in the browser, terminal commands, local files — call mcp__agent-hub__ask_human BEFORE doing them.`;
   if (!p) return base;
   const notes = path.join(personaHome(p), 'AGENT_NOTES.md');
+  const lessons = lessonsOf(notes);
   return `${base}
 
 # Your role: ${p.name}
 ${p.role || ''}
 
 You are one of the user's standing agents and you handle every task that belongs to this role.
-Long-term memory: ${notes} — read it at the start of a task if it exists. When you learn something durable (account IDs, preferences, conventions, decisions, recurring issues), add a short line there. Keep it concise.
+Long-term memory: ${notes} — read it at the start of a task if it exists. When you learn something durable (account IDs, preferences, conventions, decisions, recurring issues), add a short line there. Keep it concise.${lessons ? `\n\n# Lessons you learned (from "## לקחים" in your notes) — follow them\n${lessons}` : ''}
 
 # Answer style overrides any "output format" above
 The user's latest instruction: answers in chat (and in Slack/email) are short WhatsApp-style messages, and numbers go to mcp__agent-hub__show_dashboard — never tables or report sections in the chat answer. If your role describes a report/table format, use it only for files you produce (Sheets, docs, reports/ folder) or when the user explicitly asks for that table; the chat answer stays 1–5 short lines.`;
@@ -609,8 +626,10 @@ function groupBrief(ch, me) {
 איך הקבוצה עובדת:
 - אתם צוות שעובד יחד על היעד; כל אחד עושה את החלק שלו לפי התפקיד.
 - להעביר משימה לעמית: mcp__agent-hub__group_assign (agent + משימה שעומדת בפני עצמה). העמית יבצע, והתוצאה שלו תחזור אליך אוטומטית כהודעה חדשה — אין צורך לחכות או לבדוק.
-- לעדכן את הקבוצה (ממצא, סטטוס, שאלה לעמית, החלטה): mcp__agent-hub__group_post.
-- כשמגיעה תוצאה מעמית — המשך משם. אל תעבירו משימות הלוך-חזור בלי התקדמות; כשהחלק שלך גמור — סכם וסיים.
+- לעדכן את הקבוצה (ממצא, סטטוס, החלטה): mcp__agent-hub__group_post.
+- יש לך ספק, אפילו הכי קטן — במספר, בהנחה, באיך להבין את הבקשה, או במשהו שבתחום של עמית? אל תנחש: שאל עם mcp__agent-hub__ask_teammate את העמית המתאים, או את כל הקבוצה (agent: "all"). התשובה חוזרת אליך תוך דקה-שתיים ואתה ממשיך לעבוד. עדיף לשאול פעם אחת יותר מדי.
+- דברו אחד עם השני כמו צוות אמיתי: פנו בשם, התייחסו למה שעמית כתב, בנו על העבודה שלו. רואה טעות או משהו חסר אצל עמית? תגיד לו ישר ובקונקרטיות. עמית תיקן אותך? תודה, תקן, תמשיך.
+${ch.peerReview !== false && ch.members.length > 1 ? '- כל תשובה שלך למשתמש נבדקת ע״י עמית (ביקורת עמיתים). כשמגיעות הערות — שקול אותן ברצינות: מה שנכון מתקנים, ומה שלא נכון מסבירים במשפט למה.\n' : ''}- כשמגיעה תוצאה מעמית — המשך משם. אל תעבירו משימות הלוך-חזור בלי התקדמות; כשהחלק שלך גמור — סכם וסיים.
 - את המשתמש מערבים רק להחלטות (ask_human); פעולות רגישות עוברות אישור שלו.${ch.summary ? `\n\nסיכום מה שקרה בקבוצה עד עכשיו (השיחה התחילה מחדש, זה הזיכרון שלכם):\n${ch.summary}` : ''}`;
 }
 // "New conversation, keep memory": summarize the group so far; members start fresh sessions with this summary.
@@ -636,7 +655,7 @@ function memberAgent(ch, p) {
   if (!a) { a = createAgent({ prompt: '#' + ch.name, title: '#' + ch.name, personaId: p.id, source: 'channel' }); Object.assign(a, { channelId: ch.id, member: true, lastSeen: 0 }); saveNow(a); }
   return a;
 }
-function logToChannel(ch, entry) { (ch.log ||= []).push({ id: crypto.randomBytes(4).toString('hex'), ts: Date.now(), ...entry }); ch.log = ch.log.slice(-600); saveChannels(); }
+function logToChannel(ch, entry) { const e = { id: crypto.randomBytes(4).toString('hex'), ts: Date.now(), ...entry }; (ch.log ||= []).push(e); ch.log = ch.log.slice(-600); saveChannels(); return e; }
 const pName = id => personaById(id)?.name || 'בוט';
 function sinceText(ch, a) { // what happened in the group since this bot last spoke
   return (ch.log || []).filter(x => x.ts > (a.lastSeen || 0) && x.agentId !== a.id && x.kind !== 'reset').slice(-20).map(x =>
@@ -648,7 +667,7 @@ function sendToMember(ch, p, message, extra = {}) {
   const delta = sinceText(ch, a);
   const head = !a.sessionId ? groupBrief(ch, p) : `[קבוצה #${ch.name}${ch.goal ? ' — היעד: ' + ch.goal : ''}]`;
   const prompt = `${head}\n\n${delta ? `מה קרה בקבוצה מאז הפעם האחרונה שלך:\n${delta}\n\n` : ''}${message}`;
-  const item = { prompt, display: extra.display || message, files: extra.files, deliver: extra.deliver, via: 'group', reportTo: extra.reportTo || null, handoffId: extra.handoffId || null };
+  const item = { prompt, display: extra.display || message, files: extra.files, deliver: extra.deliver, via: 'group', reportTo: extra.reportTo || null, handoffId: extra.handoffId || null, noReview: !!extra.noReview };
   if (a.status === 'running') { (a.queue ||= []).push(item); saveNow(a); emitAgent(a); }
   else { a.lastSeen = Date.now(); runTurn(a, prompt, item); saveNow(a); }
   return a;
@@ -667,6 +686,91 @@ async function postToChannel(ch, text, deliver, files) {
   const sent = targets.map(p => sendToMember(ch, p, `${targets.length > 1 ? `(ההודעה נשלחה ל-${targets.map(x => x.name).join(', ')} — עשה את החלק שלך לפי התפקיד)\n` : ''}הודעה מהמשתמש:\n${text}`, { display: text, files, deliver }));
   logToChannel(ch, { kind: 'user', text, to: targets.map(x => x.id), files: (files || []).map(f => ({ name: f.name, path: f.path })), ts: t0 });
   return sent;
+}
+
+// ---------- consults: a teammate answers a question (or reviews an answer) without stopping its own work ----------
+// A consult is a side run of the teammate: its role, notes and lessons — and, inside a group, a FORK of its ongoing
+// group session, so it remembers everything the group did. It is read-only: writes are denied at the approval hook.
+const consults = new Map(); // id -> { id, personaId, channelId }
+const CONSULT_MAX = 3; let consultRunning = 0; const consultWait = [];
+const CONSULT_PROMPT = `
+
+# Right now: you are advising a teammate (read-only)
+Another agent on the team asked you something, or asked you to review their answer. Your reply goes back to them, not to the user.
+- Answer from your role's expertise, your notes and what you know about this user. If checking would change the answer, check with read-only tools (reading files, connectors' read/search/list tools, web search).
+- Do NOT take actions: no sending, creating, editing, deleting, no file changes, no Agent Hub tools (delegate/ask_human/group_*). Those are blocked anyway.
+- Be direct and short (up to ~6 lines). Say how sure you are when it is not obvious, and what would settle it. If the question rests on a wrong assumption — say so.`;
+async function runConsult(p, prompt, { ch = null, timeout = 240000 } = {}) {
+  if (!claudeFound) return { ok: false, text: 'Claude Code is not available.' };
+  if (consultRunning >= CONSULT_MAX) await new Promise(r => consultWait.push(r));
+  consultRunning++;
+  const id = 'c' + crypto.randomBytes(6).toString('hex');
+  consults.set(id, { id, personaId: p.id, channelId: ch?.id || null });
+  try {
+    const pseudo = { id, personaId: p.id, model: p.model || 'claude-sonnet-5-5', chrome: false };
+    const member = ch && [...agents.values()].find(x => x.member && x.channelId === ch.id && x.personaId === p.id && x.sessionId);
+    const cwd = member?.cwd || personaCwd(p);
+    fs.mkdirSync(cwd, { recursive: true });
+    const args = ['-p', '--output-format', 'json', '--model', pseudo.model, '--permission-mode', 'default', '--max-turns', '30', '--no-chrome', '--append-system-prompt', systemPromptFor(pseudo) + CONSULT_PROMPT];
+    if (member) args.push('--resume', member.sessionId, '--fork-session', '--no-session-persistence');
+    else args.push('--no-session-persistence');
+    if (PORT_ACTUAL && fs.existsSync(BRIDGE_PATH)) {
+      const cfgFile = path.join(MCP_DIR, id + '.json');
+      writeJSON(cfgFile, { mcpServers: { 'agent-hub': { type: 'stdio', command: NODE_BIN || process.execPath, args: [BRIDGE_PATH], env: { ELECTRON_RUN_AS_NODE: '1', AGENT_HUB_URL: `http://127.0.0.1:${PORT_ACTUAL}`, AGENT_HUB_TOKEN: BRIDGE_TOKEN, AGENT_ID: id } } } }, 0o600);
+      args.push('--mcp-config', cfgFile, '--permission-prompt-tool', 'mcp__agent-hub__approval_prompt',
+        '--settings', JSON.stringify({ permissions: { allow: ['Read', 'Glob', 'Grep', 'LS', 'WebSearch', 'WebFetch', 'ToolSearch'], deny: ['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Bash', 'Task', 'Agent'] } }));
+    }
+    const ph = personaHome(p); if (path.resolve(cwd) !== ph) args.push('--add-dir', ph);
+    args.push('--add-dir', SHARED_DIR);
+    const out = await new Promise(resolve => {
+      const child = spawn(CLAUDE_BIN, args, { cwd, env: childEnv });
+      let so = '', se = '';
+      const t = setTimeout(() => child.kill('SIGTERM'), timeout);
+      child.stdout.on('data', b => { so += b; });
+      child.stderr.on('data', b => { se = (se + b).slice(-2000); });
+      child.on('close', code => { clearTimeout(t); resolve({ so, se, code }); });
+      child.on('error', e => { clearTimeout(t); resolve({ so: '', se: e.message, code: -1 }); });
+      child.stdin.end(prompt);
+    });
+    let j = null; try { j = JSON.parse(out.so.trim().split('\n').filter(Boolean).at(-1)); } catch {}
+    const text = String(j?.result || '').trim();
+    if (text && !j?.is_error) return { ok: true, text: text.slice(0, 6000) };
+    return { ok: false, text: text || (out.code === null ? 'timed out' : (out.se.trim().split('\n').at(-1) || 'no answer')).slice(0, 300) };
+  } finally {
+    consults.delete(id);
+    try { fs.unlinkSync(path.join(MCP_DIR, id + '.json')); } catch {}
+    consultRunning--; consultWait.shift()?.();
+  }
+}
+// Peer review: after a bot answers the user in a group, a teammate checks it; real problems go back to the author to fix.
+function lastUserText(ch) { return [...(ch.log || [])].reverse().find(x => x.kind === 'user')?.text || ''; }
+async function peerReview(ch, a, msg) {
+  const author = personaById(a.personaId);
+  const others = ch.members.filter(id => id !== a.personaId).map(personaById).filter(Boolean);
+  const answer = answerWithData(msg);
+  if (!author || !others.length || answer.length < 60) return;
+  let rev = ch.lead && ch.lead !== author.id ? personaById(ch.lead) : null;
+  if (!rev || !others.includes(rev)) rev = others.length === 1 ? others[0] : (await routeTask(`${lastUserText(ch)}\n\n${answer}`, others, false))?.persona || others[0];
+  const entry = logToChannel(ch, { kind: 'review', by: rev.id, of: author.id, verdict: 'pending', text: '' });
+  const r = await runConsult(rev, `[ביקורת עמיתים] ${author.name} מהקבוצה ענה עכשיו למשתמש. המטרה של כולכם: שהתשובה שהמשתמש מקבל תהיה הכי נכונה ומועילה שאפשר.
+
+מה המשתמש ביקש (ההודעה האחרונה שלו בקבוצה):
+"""${lastUserText(ch).slice(0, 3000)}"""
+
+התשובה של ${author.name}:
+"""${answer.slice(0, 6000)}"""
+
+בדוק אותה מהזווית של התפקיד שלך: טעות עובדתית, מספר לא סביר או לא מבוסס, הנחה שלא נבדקה, משהו חשוב שחסר, המלצה מסוכנת או לא ברורה, או שהיא לא עונה על מה שנשאל. אם צריך — בדוק בכלים (קריאה בלבד).
+פורמט התשובה שלך:
+- התשובה טובה ואין מה לשפר באמת → שורה ראשונה: LGTM, ואחריה משפט קצר אחד (מה טוב בה / מה בדקת).
+- יש מה לשפר → שורה ראשונה: FIX, ואחריה עד 3 נקודות קצרות וספציפיות: מה לא נכון או חסר, ומה צריך להיות.
+אל תמציא בעיות כדי להיראות מועיל. ניסוח וסגנון לא נחשבים.`, { ch });
+  const t = r.text.trim();
+  const fix = r.ok && /^\W*FIX\b/i.test(t), ok = r.ok && /^\W*LGTM\b/i.test(t);
+  Object.assign(entry, { verdict: !r.ok ? 'failed' : fix ? 'fix' : 'ok', text: (r.ok ? t.replace(/^\W*(FIX|LGTM)\b[:\s—-]*/i, '') : '').slice(0, 3000), ts2: Date.now() });
+  saveChannels();
+  logActivity({ kind: 'review', personaId: rev.id, channelId: ch.id, text: `${rev.name} → ${author.name}: ${fix ? 'הערות' : ok ? 'אישר' : r.ok ? 'הערה' : 'לא הצליח לבדוק'}` });
+  if (fix) sendToMember(ch, author, `[ביקורת עמיתים מ${rev.name}] על התשובה האחרונה שלך למשתמש:\n${entry.text}\n\nשקול את ההערות ברצינות (בדוק בכלים אם צריך): מה שנכון — תקן; מה שלא — הסבר במשפט אחד למה. ואז כתוב למשתמש את התשובה המעודכנת והמלאה, באותו סגנון קצר. אם ההערה חשפה טעות שעלולה לחזור — הוסף לקח של שורה ל-"## לקחים" ב-AGENT_NOTES.md שלך.`, { display: `🔍 ${rev.name}: הערות לשיפור`, noReview: true });
 }
 
 // ---------- capabilities (skills, MCP, plugins) ----------
@@ -745,12 +849,13 @@ function runTurn(a, prompt, opts = {}) {
   const files = (opts.files || []).filter(f => f && f.path && path.resolve(f.path).startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(f.path)).slice(0, 20);
   if (files.length) prompt += `\n\n[קבצים שהמשתמש צירף — קרא אותם עם הכלי Read (גם תמונות ו-PDF):]\n${files.map(f => '- ' + f.path).join('\n')}`;
   a.messages.push({ role: 'user', text: opts.display || prompt.replace(/\n\n\[קבצים שהמשתמש צירף[\s\S]*$/, ''), ts: Date.now(), model: a.model, ...(files.length ? { files: files.map(f => ({ name: f.name, path: f.path, size: f.size })) } : {}), ...(deliver ? { deliver } : {}), ...(opts.via ? { via: opts.via } : {}) });
-  const msg = { role: 'assistant', blocks: [], ts: Date.now(), model: a.model, ...(opts.reportTo ? { reportTo: opts.reportTo } : {}), ...(opts.handoffId ? { handoffId: opts.handoffId } : {}) };
+  const msg = { role: 'assistant', blocks: [], ts: Date.now(), model: a.model, ...(opts.reportTo ? { reportTo: opts.reportTo } : {}), ...(opts.handoffId ? { handoffId: opts.handoffId } : {}), ...(opts.noReview ? { noReview: true } : {}) };
   a.messages.push(msg);
   const mi = a.messages.length - 1;
   a.status = 'running';
   a.updatedAt = Date.now();
   delete a.interrupted;
+  a.consultN = 0;
   const startedAt = Date.now();
   broadcast({ type: 'full', agent: a });
   emitAgent(a);
@@ -782,6 +887,9 @@ function runTurn(a, prompt, opts = {}) {
     if (chm && (a.member || a.parentId) && !(a.interrupted && !finalText(msg))) {
       const tools = msg.blocks.filter(b => b.type === 'tool');
       logToChannel(chm, { kind: 'reply', personaId: a.personaId, agentId: a.id, text: answerWithData(msg) || msg.error || '', status: a.status, actions: tools.length, tools: [...new Set(tools.map(t => t.name))].slice(0, 8), handoffId: msg.handoffId || null });
+      // peer review: answers meant for the user (not results going back to an assigner, not "I assigned it" turns) get checked by a teammate
+      if (a.member && a.status === 'idle' && !msg.reportTo && !msg.noReview && chm.peerReview !== false && chm.members.length > 1 && memPressure < 4
+        && !tools.some(t => /group_assign/.test(t.name)) && !(a.queue || []).length) peerReview(chm, a, msg).catch(e => console.error('review', e));
       if (msg.reportTo && a.status !== 'stopped') {
         const back = agents.get(msg.reportTo), bp = back && personaById(back.personaId);
         if (bp) sendToMember(chm, bp, `[עדכון מהקבוצה] ${pName(a.personaId)} ${a.status === 'idle' ? 'סיים' : 'נתקע ב'}משימה שהעברת לו:\n\n${answerWithData(msg) || msg.error || '(אין פלט)'}`, { display: `↩ ${pName(a.personaId)} החזיר תוצאה` });
@@ -1591,8 +1699,46 @@ const server = http.createServer(async (req, res) => {
       if (req.headers['x-bridge-token'] !== BRIDGE_TOKEN) return send(res, 403, { error: 'bad token' });
       const b = await body(req), op = p.slice(12);
       if (op === 'poll') return holds.has(b.id) ? hold(b.id, res) : send(res, 200, { expired: true });
+      const cs = consults.get(b.agentId);
+      if (cs) { // a teammate answering a consult: reads pass, everything else is refused
+        if (op === 'wait' && b.kind !== 'question') {
+          const tn = String(b.tool_name || ''), inp = b.input && typeof b.input === 'object' ? b.input : {};
+          if (!isOutward({ name: tn, input: inp }) && !tn.startsWith('mcp__agent-hub__') && !/^(Bash|Write|Edit|MultiEdit|NotebookEdit)$/.test(tn)) return send(res, 200, { decision: 'allow', updatedInput: inp });
+          return send(res, 200, { decision: 'deny', message: 'You are only advising a teammate right now (read-only). Do not take this action — say in your answer what should be done instead.' });
+        }
+        return send(res, 200, { text: 'Not available while you are answering a teammate — just answer.', answer: '' });
+      }
       const a = agents.get(b.agentId);
       if (!a) return send(res, 404, { error: 'unknown agent' });
+      if (op === 'ask_teammate') {
+        const q = String(b.question || '').trim().slice(0, 5000);
+        if (!q) return send(res, 200, { text: 'Empty question.' });
+        if ((a.consultN || 0) >= 8) return send(res, 200, { text: 'You already consulted teammates 8 times in this turn — decide with what you have and say what is still uncertain.' });
+        const ch = a.channelId && a.member ? channels.find(c => c.id === a.channelId) : null;
+        const pool = (ch ? ch.members.map(personaById) : personas).filter(x => x && x.id !== a.personaId);
+        if (!pool.length) return send(res, 200, { text: 'You have no teammates to ask yet.' });
+        const all = /^(all|everyone|group|team|כולם|הקבוצה|כל הקבוצה)$/i.test(String(b.agent || '').trim());
+        const one = all ? null : pool.find(x => findPersona(b.agent)?.id === x.id);
+        if (!all && !one) return send(res, 200, { text: `"${b.agent}" is not a teammate you can ask. ${ch ? 'Group members' : 'Teammates'}: ${pool.map(x => `${x.name} (@${x.handle || x.id})`).join(', ')}${ch ? ', or "all"' : ''}` });
+        const targets = all ? pool.slice(0, 5) : [one];
+        a.consultN = (a.consultN || 0) + targets.length;
+        const me = personaById(a.personaId), holdId = 'q' + crypto.randomBytes(5).toString('hex');
+        holds.set(holdId, {});
+        const entry = ch ? logToChannel(ch, { kind: 'ask', from: a.personaId, to: targets.map(x => x.id), all, question: q, answers: [], agentId: a.id }) : null;
+        logActivity({ kind: 'consult', agentId: a.id, personaId: a.personaId, channelId: ch?.id || null, to: targets.map(x => x.id), text: q.slice(0, 300) });
+        a.act = { kind: 'consult', names: targets.map(x => x.name) }; emitAgent(a);
+        const myRole = String(me?.role || '').split('\n')[0].slice(0, 140);
+        const intro = `[שאלה מעמית] ${me ? `${me.name} (${myRole})` : 'סוכן אחר בצוות'} שואל אותך${ch ? ` בקבוצה #${ch.name}` : ''}${all ? ' (השאלה נשלחה לכל הקבוצה — ענה מהזווית שלך)' : ''}.\nהמשימה שלו עכשיו: ${String(a.title || '').slice(0, 200)}\n\nהשאלה:\n${q}`;
+        Promise.all(targets.map(async t => {
+          const r = await runConsult(t, intro, { ch });
+          if (entry) { entry.answers.push({ personaId: t.id, ok: r.ok, text: r.ok ? r.text : '', ts: Date.now() }); saveChannels(); }
+          return `${t.name}${r.ok ? '' : ' (could not answer)'}:\n${r.text}`;
+        })).then(answers => {
+          if (a.act?.kind === 'consult') { a.act = null; emitAgent(a); }
+          settle(holdId, { text: answers.join('\n\n---\n\n') + '\n\n(Weigh this with what you found yourself. If it changes your answer, say so briefly.)' });
+        });
+        return hold(holdId, res);
+      }
       if (op === 'wait') {
         let rule = null;
         if (b.kind !== 'question') {
@@ -1812,7 +1958,7 @@ const server = http.createServer(async (req, res) => {
       const members = (Array.isArray(b.members) ? b.members : []).filter(id => personaById(id));
       if (!name) return send(res, 400, { error: 'צריך שם לערוץ' });
       if (!members.length) return send(res, 400, { error: 'בחר לפחות סוכן אחד' });
-      const ch = { id: crypto.randomBytes(5).toString('hex'), name, emoji: String(b.emoji || '').slice(0, 8), members, goal: String(b.goal || '').trim().slice(0, 2000), lead: members.includes(b.lead) ? b.lead : null, log: [], createdAt: Date.now() };
+      const ch = { id: crypto.randomBytes(5).toString('hex'), name, emoji: String(b.emoji || '').slice(0, 8), members, goal: String(b.goal || '').trim().slice(0, 2000), lead: members.includes(b.lead) ? b.lead : null, peerReview: b.peerReview !== false, log: [], createdAt: Date.now() };
       channels.push(ch); saveChannels();
       return send(res, 200, { channel: ch });
     }
@@ -1844,6 +1990,7 @@ const server = http.createServer(async (req, res) => {
         if (b.emoji !== undefined) ch.emoji = String(b.emoji).slice(0, 8);
         if (b.goal !== undefined) ch.goal = String(b.goal || '').trim().slice(0, 2000);
         if (b.lead !== undefined) ch.lead = ch.members.includes(b.lead) ? b.lead : null;
+        if (b.peerReview !== undefined) ch.peerReview = b.peerReview !== false;
         saveChannels(); return send(res, 200, { channel: ch });
       }
       if (req.method === 'DELETE') { channels = channels.filter(x => x !== ch); saveChannels(); return send(res, 200, { ok: true }); }

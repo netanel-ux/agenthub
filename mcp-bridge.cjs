@@ -88,6 +88,11 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
   },
   {
+    name: 'ask_teammate',
+    description: "Ask a teammate (another agent with a different role) a question and get their answer back, usually within a minute or two — while you keep the task. Use it whenever you have even a small doubt a teammate could resolve: a fact or number from their domain, a second opinion on your plan or conclusion, a check on an assumption. They answer read-only from their expertise, memory and tools (they take no actions). Inside a group chat, agent \"all\" asks every other member at once. Write the question so it stands on its own (include the numbers/context they need).",
+    inputSchema: { type: 'object', properties: { agent: { type: 'string', description: 'Handle or name of the teammate, or "all" (group chats only)' }, question: { type: 'string', description: 'Self-contained question with the context they need' } }, required: ['agent', 'question'] },
+  },
+  {
     name: 'teach_status',
     description: 'Teach-a-Workflow mode only: returns {done, minutes, newNotesFromUser}. Call it every observation round while the user demonstrates a process in Chrome.',
     inputSchema: { type: 'object', properties: {} },
@@ -189,6 +194,7 @@ async function call(name, args = {}) {
     case 'propose_routine': return (await hubWait('propose_routine', args)).text || 'done';
     case 'group_assign': return (await hub('group_assign', args)).text;
     case 'group_post': return (await hub('group_post', args)).text;
+    case 'ask_teammate': return (await hubWait('ask_teammate', args)).text;
     case 'teach_status': return (await hub('teach', {})).text;
     case 'suggest': return (await hub('suggest', args)).text;
     case 'goal_update': return (await hub('goal_update', args)).text;

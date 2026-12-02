@@ -933,3 +933,23 @@ body.party .bav:nth-child(3n) .face-g,body.party .item:nth-child(3n) .bav .face-
 @keyframes fromFace{0%{opacity:0;transform:translateY(-70px) scale(.55)}60%{opacity:1}100%{opacity:1;transform:none}}
 @media (max-width:700px){.hero-face .bav{--s:84px}.hero-in{height:230px}.hero-space{height:160px}}
 .hero-face .bav .badge{display:none}
+
+/* v1.18 — bots consult each other + peer review in groups */
+.gask{margin:10px 0 12px;padding:10px 12px;border:1px dashed var(--line2);border-radius:14px;background:color-mix(in srgb,var(--surface) 55%,transparent);display:flex;flex-direction:column;gap:8px}
+.gask .gq,.gask .ga{display:flex;gap:9px;align-items:flex-start}
+.gask .ga{margin-inline-start:22px;padding-inline-start:10px;border-inline-start:2px solid var(--line2)}
+.gask .ga.wait{align-items:center}
+.gask .nm{font-size:13px;color:var(--muted);display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.gask .nm b{color:var(--text);font-weight:600}
+.gask .md{font-size:14px;line-height:1.55}
+.gask .md p{margin:2px 0}
+.greview{display:flex;gap:8px;align-items:center;margin:4px 0 12px;margin-inline-start:46px;font-size:13px;color:var(--muted);flex-wrap:wrap}
+.greview b{color:var(--text);font-weight:600}
+.greview.ok>span:first-of-type{color:#0aac23}
+.greview.ok b{color:#0aac23}
+.greview .rv-t{color:var(--dim);flex-basis:100%;margin-inline-start:28px}
+.greview.fix{align-items:flex-start;padding:9px 12px;border-radius:12px;background:color-mix(in srgb,#d28e05 10%,transparent);border:1px solid color-mix(in srgb,#d28e05 35%,transparent);color:var(--text)}
+.greview.fix .md{font-size:13.5px;margin-top:3px}
+.greview.fix .md p{margin:2px 0}
+.greview .tm{margin-inline-start:8px;color:var(--dim);font-size:12px}
+.chk-line{display:flex !important;align-items:center;gap:8px;cursor:pointer}

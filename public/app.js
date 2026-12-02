@@ -25,6 +25,7 @@ function actText(a) {
   if (x.kind === 'queued') return `ממתין לתור (${x.pos}) — שומר על הזיכרון של המחשב`;
   if (x.kind === 'thinking') return 'חושב…';
   if (x.kind === 'writing') return 'כותב תשובה…';
+  if (x.kind === 'consult') return `🤔 מתייעץ עם ${(x.names || []).join(', ')}…`;
   if (x.kind === 'tool') { const arg = toolArg(x.name, x.input); return toolName(x.name) + (arg ? ' — ' + arg : ''); }
   return '';
 }
@@ -357,7 +358,7 @@ function md(text) {
 
 /* ---------------- tools ---------------- */
 const CHROME_ACTIONS = { navigate: 'ניווט', computer: 'פעולה בדף', browser_batch: 'רצף פעולות', tabs_create_mcp: 'טאב חדש', tabs_close_mcp: 'סגירת טאב', tabs_context_mcp: 'טאבים', read_page: 'קריאת דף', get_page_text: 'קריאת טקסט', find: 'חיפוש בדף', form_input: 'מילוי טופס', javascript_tool: 'הרצת JS', file_upload: 'העלאת קובץ', resize_window: 'שינוי גודל', list_connected_browsers: 'דפדפנים מחוברים', select_browser: 'בחירת דפדפן', switch_browser: 'החלפת דפדפן', read_console_messages: 'קונסול', read_network_requests: 'בקשות רשת', gif_creator: 'הקלטת GIF', upload_image: 'העלאת תמונה' };
-const HUB_TOOLS = { show_dashboard: '📊 דשבורד',  delegate: '🤝 העברה לעמית', ask_human: '❓ שאלה אליך', list_agents: '👥 רשימת הצוות', save_skill: '💡 שמירת מיומנות', vault_get: '🔐 כספת', hub_activity: '📋 פעילות הצוות', propose_agent: '🧭 הצעת סוכן', propose_routine: '⏰ הצעת שגרה', teach_status: '🎓 צופה בך', group_assign: '🤝 העברה בקבוצה', group_post: '📣 עדכון לקבוצה' };
+const HUB_TOOLS = { show_dashboard: '📊 דשבורד',  delegate: '🤝 העברה לעמית', ask_human: '❓ שאלה אליך', list_agents: '👥 רשימת הצוות', save_skill: '💡 שמירת מיומנות', vault_get: '🔐 כספת', hub_activity: '📋 פעילות הצוות', propose_agent: '🧭 הצעת סוכן', propose_routine: '⏰ הצעת שגרה', teach_status: '🎓 צופה בך', group_assign: '🤝 העברה בקבוצה', group_post: '📣 עדכון לקבוצה', ask_teammate: '🤔 התייעצות עם עמית' };
 function toolName(n) {
   if (n.startsWith('mcp__agent-hub__')) return HUB_TOOLS[n.split('__').pop()] || n.split('__').pop();
   if (n.startsWith('mcp__claude-in-chrome__')) { const act = n.split('__').pop(); return '🌐 Chrome · ' + (CHROME_ACTIONS[act] || act); }
@@ -372,6 +373,7 @@ function toolArg(name, input) {
   if (name === 'mcp__agent-hub__vault_get') return input.name || '';
   if (name === 'mcp__agent-hub__group_assign') { const p = S.personas.find(x => x.handle === input.agent || x.name === input.agent || x.id === input.agent); return `${p ? p.name : input.agent}: ${String(input.task || '').slice(0, 100)}`; }
   if (name === 'mcp__agent-hub__group_post') return String(input.text || '').slice(0, 120);
+  if (name === 'mcp__agent-hub__ask_teammate') { const p = S.personas.find(x => x.handle === input.agent || x.name === input.agent || x.id === input.agent); return `${p ? p.name : /^(all|כולם)$/i.test(input.agent || '') ? 'כל הקבוצה' : input.agent}: ${String(input.question || '').slice(0, 110)}`; }
   if (name === 'mcp__agent-hub__propose_agent') return `${input.emoji || ''} ${input.name || ''}`;
   if (name.endsWith('__browser_batch') && Array.isArray(input.actions)) return input.actions.map(x => (x.name || '') + (x.input?.action ? ':' + x.input.action : '') + (x.input?.url ? ' ' + x.input.url : '')).join(' → ').slice(0, 160);
   if (name.endsWith('__computer') && input.action) return input.action + (input.coordinate ? ' @' + input.coordinate.join(',') : '') + (input.text ? ' "' + String(input.text).slice(0, 40) + '"' : '');
@@ -826,6 +828,20 @@ function channelFeedHTML(ch) {
     if (x.kind === 'user') return `<div class="post me"><div class="who">🙂</div><div class="body"><div class="nm">אתה<span class="tm">${fmtWhen(x.ts)}</span>${(x.to || []).length && (x.to || []).length < ch.members.length ? `<span class="tm">→ ${x.to.map(id => esc(personaOf(id)?.name || '')).join(', ')}</span>` : ''}</div><div class="txt" dir="auto">${esc(x.text)}</div>${(x.files || []).length ? `<div class="ufiles">${x.files.map(f => `<button data-file="${esc(f.path)}">📎 ${esc(f.name)}</button>`).join('')}</div>` : ''}</div></div>`;
     if (x.kind === 'reset') return `<div class="reset-row"><span>↺ התחילה שיחה חדשה · ${fmtWhen(x.ts)}</span>${x.text ? `<details><summary>מה הבוטים זוכרים (סיכום)</summary><div class="md">${md(x.text)}</div></details>` : ''}</div>`;
     if (x.kind === 'handoff') return `<div class="handoff">${av(x.from, 22)}<b dir="auto">${esc(personaOf(x.from)?.name || 'בוט')}</b><span class="arr">←</span>${av(x.to, 22)}<b dir="auto">${esc(personaOf(x.to)?.name || 'בוט')}</b><span class="tm" style="margin-inline-start:auto">${fmtWhen(x.ts)}</span><span class="ht" dir="auto">${esc(x.task)}</span></div>`;
+    if (x.kind === 'ask') {
+      const names = x.all ? 'את כל הקבוצה' : (x.to || []).map(id => esc(personaOf(id)?.name || 'בוט')).join(', ');
+      const waiting = (x.to || []).filter(id => !(x.answers || []).some(r => r.personaId === id));
+      return `<div class="gask"><div class="gq">${av(x.from, 24)}<div><div class="nm"><b dir="auto">${esc(personaOf(x.from)?.name || 'בוט')}</b> שואל ${names}<span class="tm">🤔 התייעצות · ${fmtWhen(x.ts)}</span></div><div class="md">${md(x.question || '')}</div></div></div>
+        ${(x.answers || []).map(r => `<div class="ga">${av(r.personaId, 22)}<div><div class="nm"><b dir="auto">${esc(personaOf(r.personaId)?.name || 'בוט')}</b>${r.ok ? '' : '<span class="tm">לא הצליח לענות</span>'}</div>${r.ok ? `<div class="md">${md(r.text)}</div>` : ''}</div></div>`).join('')}
+        ${waiting.map(id => `<div class="ga wait">${av(id, 22)}<span class="live-line"><i class="spin p"></i>${esc(personaOf(id)?.name || 'בוט')} חושב על זה…</span></div>`).join('')}</div>`;
+    }
+    if (x.kind === 'review') {
+      const by = esc(personaOf(x.by)?.name || 'בוט'), of = esc(personaOf(x.of)?.name || 'בוט');
+      if (x.verdict === 'pending') return `<div class="greview pend">${av(x.by, 20)}<span class="live-line"><i class="spin p"></i>🔍 ${by} בודק את התשובה של ${of}…</span></div>`;
+      if (x.verdict === 'ok') return `<div class="greview ok">${av(x.by, 20)}<span><b>${by}</b> בדק את התשובה של ${of} ✓</span>${x.text ? `<span class="rv-t" dir="auto">${esc(x.text.replace(/\s+/g, ' ').slice(0, 160))}</span>` : ''}</div>`;
+      if (x.verdict === 'failed') return `<div class="greview">${av(x.by, 20)}<span>${by} לא הצליח לבדוק את התשובה של ${of}</span></div>`;
+      return `<div class="greview fix">${av(x.by, 20)}<div><div><b>${by}</b> 🔍 הערות לתשובה של ${of}<span class="tm">${fmtWhen(x.ts2 || x.ts)}</span></div><div class="md">${md(x.text || '')}</div></div></div>`;
+    }
     const p = personaOf(x.personaId), long = (x.text || '').length > 1400;
     const body = x.status === 'error' && !x.text ? '<div class="st-label blocked">נתקל בשגיאה</div>'
       : long ? `<details class="more-d"><summary><div class="md">${md(x.text.slice(0, 900) + '…')}</div><span class="more">הצג הכל ›</span></summary><div class="md">${md(x.text)}</div></details>` : `<div class="md">${md(x.text || '')}</div>`;
@@ -911,12 +927,13 @@ function openChannelEditor(ch) {
     <div class="form-grid" style="grid-template-columns:70px 1fr"><div class="field"><label>אייקון</label><input class="inp" id="chEmoji" value="${esc(ch?.emoji || '')}" placeholder="🎯" style="text-align:center"></div><div class="field"><label>שם הקבוצה</label><input class="inp" id="chName" dir="auto" value="${esc(ch?.name || '')}" placeholder="הורדת CPA בגוגל"></div>
     <div class="field span3"><label>🎯 היעד</label><textarea class="inp" id="chGoal" dir="auto" style="min-height:80px" placeholder="למשל: להוריד את ה-CPA של הקמפיין הראשי ב-Google Ads ב-20% עד סוף דצמבר, בלי לפגוע בנפח">${esc(ch?.goal || '')}</textarea></div>
     <div class="field span3"><label>מי בקבוצה</label><div class="checks">${S.personas.map(p => `<label><input type="checkbox" data-chm="${p.id}" ${ch?.members.includes(p.id) ? 'checked' : ''}> ${esc(pname(p))}</label>`).join('')}</div></div>
-    <div class="field span3"><label>מוביל הקבוצה (לא חובה)</label><select class="inp" id="chLead"><option value="">— בלי מוביל: הבוט המתאים לוקח כל משימה —</option>${S.personas.map(p => `<option value="${p.id}" ${ch?.lead === p.id ? 'selected' : ''}>${esc(pname(p))}</option>`).join('')}</select><small>המוביל מקבל כל משימה שלא פונה למישהו ספציפי, מפרק אותה ומחלק לעמיתים.</small></div></div>`;
+    <div class="field span3"><label>מוביל הקבוצה (לא חובה)</label><select class="inp" id="chLead"><option value="">— בלי מוביל: הבוט המתאים לוקח כל משימה —</option>${S.personas.map(p => `<option value="${p.id}" ${ch?.lead === p.id ? 'selected' : ''}>${esc(pname(p))}</option>`).join('')}</select><small>המוביל מקבל כל משימה שלא פונה למישהו ספציפי, מפרק אותה ומחלק לעמיתים.</small></div>
+    <div class="field span3"><label class="chk-line"><input type="checkbox" id="chPeer" ${ch?.peerReview === false ? '' : 'checked'}> 🔍 ביקורת עמיתים</label><small>כל תשובה שבוט נותן לך בקבוצה נבדקת ע״י עמית. אם יש טעות או משהו חסר — הבוט מתקן ושולח תשובה משופרת. (בנוסף, בכל ספק הבוטים מתייעצים זה עם זה.)</small></div></div>`;
   m.classList.add('open');
   m.onclick = e => { if (e.target === m || e.target.closest('[data-close]')) m.classList.remove('open'); };
   $('#chEdForm').onsubmit = async e => {
     e.preventDefault();
-    const body = { name: $('#chName').value.trim(), emoji: $('#chEmoji').value.trim(), goal: $('#chGoal').value.trim(), lead: $('#chLead').value || null, members: [...document.querySelectorAll('[data-chm]:checked')].map(x => x.dataset.chm) };
+    const body = { name: $('#chName').value.trim(), emoji: $('#chEmoji').value.trim(), goal: $('#chGoal').value.trim(), lead: $('#chLead').value || null, peerReview: $('#chPeer').checked, members: [...document.querySelectorAll('[data-chm]:checked')].map(x => x.dataset.chm) };
     try { const r = chEditing ? await api('/api/channels/' + chEditing.id, { method: 'PATCH', body }) : await api('/api/channels', { method: 'POST', body }); m.classList.remove('open'); const k = S.channels.findIndex(c => c.id === r.channel.id); if (k >= 0) S.channels[k] = r.channel; else S.channels.push(r.channel); renderChannel(r.channel.id); }
     catch (er) { toast(er.message); }
   };
@@ -1298,7 +1315,7 @@ function verbOf(n) {
   if (/^(Read|Grep|Glob|LS)$/.test(n)) return '📖 קורא קבצים'; if (WRITE_TOOLS.test(n)) return '✏️ עורך קבצים';
   if (/^Web(Search|Fetch)$/.test(n)) return '🔎 מחפש ברשת'; if (/Gmail/.test(n)) return '📧 עובד ב‑Gmail'; if (/Slack/.test(n)) return '💬 עובד בסלאק';
   if (/Calendar/.test(n)) return '📅 בודק ביומן'; if (/Drive|Sheets|Docs/.test(n)) return '📁 עובד ב‑Drive'; if (/agent-hub__delegate/.test(n)) return '🤝 מעביר לעמית';
-  if (/group_assign/.test(n)) return '🤝 מעביר משימה בקבוצה'; if (/group_post/.test(n)) return '📣 מעדכן את הקבוצה';
+  if (/group_assign/.test(n)) return '🤝 מעביר משימה בקבוצה'; if (/group_post/.test(n)) return '📣 מעדכן את הקבוצה'; if (/ask_teammate/.test(n)) return '🤔 מתייעץ עם עמית';
   if (/ask_human/.test(n)) return '❓ שואל אותך'; if (/teach_status/.test(n)) return '🎓 צופה בך'; if (n === 'ToolSearch') return '🧰 טוען כלים'; if (/^(Task|Agent)$/.test(n)) return '🤖 מפעיל תת‑סוכן';
   if (/show_dashboard/.test(n)) return '📊 מכין דשבורד'; if (n === 'Skill') return '💡 משתמש במיומנות'; if (n.startsWith('mcp__')) return '🔌 עובד עם ' + n.split('__')[1].replace(/^claude_ai_/, '').replace(/_/g, ' ');
   return '⚙️ ' + n;
@@ -1443,6 +1460,7 @@ function heroSayText(a) {
   if (a.status === 'running') {
     if (a.paused) return '⏸ עצרתי — אתה בשליטה';
     if (S.pending.some(p => p.agentId === a.id)) return '✋ צריך ממך משהו — למטה';
+    if (a.act?.kind === 'consult') return `🤔 רגע, בודק עם ${(a.act.names || []).join(' ו')}…`;
     const m = a.messages.at(-1);
     if (m?.role === 'assistant') {
       const lastB = m.blocks.at(-1);
