@@ -1051,3 +1051,18 @@ details.adv[open]>summary,.adv-sec[open]>summary{color:var(--text)}
 .onb-map{display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--muted);padding:12px 14px;border-radius:14px;background:var(--surface)}
 .onb-map b{color:var(--text)}
 @media (max-width:560px){.onb{padding:22px 18px}.onb-bots{grid-template-columns:1fr}}
+
+/* v1.23 — page intros, ⋯ menu, easy reading */
+.page-intro{display:flex;gap:10px;align-items:center;padding:12px 14px;margin:0 0 16px;border-radius:14px;background:color-mix(in srgb,var(--blue) 9%,var(--surface));border:1px solid color-mix(in srgb,var(--blue) 25%,var(--line));font-size:14px;line-height:1.55;width:100%;box-sizing:border-box}
+.page-intro .pi-i{font-size:18px;flex:none}
+.page-intro>span[dir]{flex:1}
+.page-intro .pi-x{flex:none;font-size:12.5px;padding:5px 12px;border-radius:10px;border:1px solid var(--line2);color:var(--text)}
+.page-intro .pi-x:hover{background:var(--surface2)}
+.hd-more{position:relative}
+.hd-menu{display:none;position:absolute;top:calc(100% + 6px);inset-inline-end:0;z-index:50;min-width:230px;background:var(--panel);border:1px solid var(--line2);border-radius:14px;padding:6px;box-shadow:0 12px 30px rgba(0,0,0,.45)}
+.hd-menu.open{display:flex;flex-direction:column}
+.hd-menu button{display:flex;gap:8px;align-items:center;text-align:start;padding:9px 10px;border-radius:10px;font-size:13.5px;white-space:nowrap}
+.hd-menu button:hover{background:var(--surface2)}
+.persona-chip{display:inline-flex;align-items:center;gap:6px}
+body.easy #app,body.easy .modal-bg,body.easy .onb-bg{zoom:1.16}
+body.easy .bub,body.easy .md{line-height:1.7}
