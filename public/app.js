@@ -346,12 +346,18 @@ function freqText(f = {}) {
 }
 
 /* ---------------- markdown ---------------- */
+// A clean one-line description of a bot (no "אתה", no bracketed English that scrambles right-to-left text)
+function roleLine(p) { return String(p.role || '').split('\n').find(l => l.trim())?.replace(/^אתה\s+/, '').replace(/\s*\([^)]*\)?/g, '').replace(/[.:]\s*$/, '').trim().slice(0, 70) || ''; }
 function md(text) {
   let html;
   if (window.marked && window.DOMPurify) html = DOMPurify.sanitize(marked.parse(text || '', { gfm: true, breaks: true }));
   else html = esc(text).replace(/\n/g, '<br>');
   const d = document.createElement('div'); d.innerHTML = html;
-  d.querySelectorAll('p,li,h1,h2,h3,h4,blockquote,td,th').forEach(e => e.setAttribute('dir', 'auto'));
+  // direction per block: any Hebrew in it → right-to-left (so "4. CTA / (מסך…)" doesn't flip); pure English stays left-to-right
+  const HE = /[\u0590-\u05FF]/;
+  d.querySelectorAll('p,li,h1,h2,h3,h4,blockquote,td,th').forEach(e => e.setAttribute('dir', HE.test(e.textContent) ? 'rtl' : 'auto'));
+  d.querySelectorAll('pre').forEach(e => { if (HE.test(e.textContent)) e.setAttribute('dir', 'rtl'); });
+  d.querySelectorAll(':not(pre) > code').forEach(e => { if (HE.test(e.textContent)) e.classList.add('he'); });
   d.querySelectorAll('a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
   return d.innerHTML;
 }
@@ -409,7 +415,7 @@ function renderList() {
         const tasks = S.agents.filter(a => a.personaId === p.id);
         const run = tasks.filter(a => a.status === 'running').length, comp = tasks.some(computerActive);
         const pr = presence(p.id), tip = `${p.name} · ${PRESENCE_LABEL[pr.state]}${pr.task && ['working', 'thinking', 'waiting', 'paused', 'blocked'].includes(pr.state) ? '\n' + actText(pr.task) : ''}`;
-        const role = String(p.role || '').split('\n')[0].replace(/^אתה\s+/, '').slice(0, 60);
+        const role = roleLine(p);
         return `<div class="item bot ${S.view === 'persona' && S.personaView === p.id || (S.view === 'agent' && S.current?.personaId === p.id && !S.current?.channelId) ? 'active' : ''}" data-pid="${p.id}" data-tip="${esc(tip)}" role="button" tabindex="0">${personaAvatar(p, 28)}<span class="t"><span class="nm" dir="auto">${esc(p.name)}</span><span class="sub" dir="auto">${['working', 'thinking', 'waiting', 'paused', 'blocked'].includes(pr.state) ? esc(actText(pr.task) || PRESENCE_LABEL[pr.state]) : esc(role)}</span></span>${comp ? '<span class="pdot"></span>' : ''}${run ? `<span class="run">${run}</span>` : ''}</div>`;
       }).join('')
     : `<button class="item" data-addp style="color:var(--muted)"><span class="em">+</span><span class="t">הגדר בוט ראשון</span></button>`;
@@ -504,7 +510,7 @@ function composerHTML(isHome) {
   const pSelP = personaOf(pSel);
   const personaChip = S.view === 'home' && S.personas.length ? `<div class="pick" data-pick="persona"><button type="button" class="set">${pSel === 'auto' ? '✨ <span>הבוט המתאים יבחר לבד</span>' : pSelP ? `<span>${esc(pname(pSelP))}</span>` : '🤖 <span>בוט כללי</span>'}</button><div class="pop wide">
       <button type="button" class="opt ${pSel === 'auto' ? 'sel' : ''}" data-v="auto"><b>✨ הבוט המתאים יבחר לבד<span class="ck">${ICON.check}</span></b><span>המשימה עוברת לבוט המתאים לפי התוכן</span></button>
-      ${S.personas.map(p => `<button type="button" class="opt ${p.id === pSel ? 'sel' : ''}" data-v="${p.id}"><b>${esc(pname(p))}<span class="ck">${ICON.check}</span></b><span dir="auto">${esc(String(p.role || '').split('\n')[0].slice(0, 90))}</span></button>`).join('')}
+      ${S.personas.map(p => `<button type="button" class="opt ${p.id === pSel ? 'sel' : ''}" data-v="${p.id}"><b>${esc(pname(p))}<span class="ck">${ICON.check}</span></b><span dir="auto">${esc(roleLine(p))}</span></button>`).join('')}
       <button type="button" class="opt ${pSel === 'none' ? 'sel' : ''}" data-v="none"><b>🤖 בוט כללי<span class="ck">${ICON.check}</span></b><span>בלי תפקיד מוגדר — בוחרים מודל והגדרות ידנית</span></button>
     </div></div>` : '';
   const cwdChip = S.view === 'home' && !usesPersonaDefaults ? `<div class="pick" data-pick="cwd"><button type="button">${ICON.folder}<span>${S.draft.cwd ? esc(S.draft.cwd.split('/').filter(Boolean).pop()) : 'תיקייה חדשה'}</span></button><div class="pop"><div class="field"><input class="inp ltr" id="cwdInput" placeholder="~/Projects/my-app" value="${esc(S.draft.cwd)}"><small>תיקיית העבודה של הבוט. ריק = תיקייה חדשה ונקייה לכל משימה.</small></div></div></div>` : '';
@@ -569,6 +575,9 @@ function wireComposer() {
     ta.value = ''; fit(); if (draftKey) store.set(draftKey, '');
     const restore = () => { const t2 = $('#input'); if (t2 && !t2.value) { t2.value = prompt; t2.dispatchEvent(new Event('input')); } if (draftKey) store.set(draftKey, prompt); };
     try {
+      // the bot is waiting for an answer → what you type here IS the answer
+      const q = !isHome && S.current ? pendFor(S.current).find(x => x.kind === 'question') : null;
+      if (q && !files.length) { await api('/api/pending/' + q.id, { method: 'POST', body: { answer: prompt } }); toast('התשובה נשלחה — הבוט ממשיך'); send.disabled = false; return; }
       const cur = S.current, stale = !isHome && isChat(cur) && cur.status !== 'running' && (Date.now() - cur.updatedAt > 8 * 3600e3 || cur.messages.length > 40);
       if (stale) {
         const { agent } = await api('/api/agents', { method: 'POST', body: { prompt, personaId: cur.personaId, deliver: S.turnDeliver, files } });
@@ -734,7 +743,7 @@ function dashHTML() {
   const done = S.agents.filter(a => a.status !== 'running' && a.updatedAt >= since && !a.parentId && !a.channelId).slice(0, 8);
   const failed = done.filter(a => a.status === 'error').length;
   const team = S.personas.length ? `<div class="dash-sec"><div class="sec-h"><b>הצוות שלך</b><span>${S.personas.filter(p => ['working', 'thinking', 'waiting', 'paused'].includes(presence(p.id).state)).length} פעילים עכשיו</span></div>
-    <div class="roster">${S.personas.map(p => { const pr = presence(p.id); const ac = ['working', 'thinking', 'waiting', 'paused'].includes(pr.state) ? actText(pr.task) : pr.task ? `אחרון: ${pr.task.title}` : (String(p.role || '').split('\n')[0]); return `<button class="mate" data-gop="${p.id}">${personaAvatar(p, 44)}<span class="info"><span class="nm" dir="auto">${esc(p.name)}</span><span class="st-label ${pr.state}">${PRESENCE_LABEL[pr.state]}</span><span class="ac" dir="auto" title="${esc(ac)}">${esc(ac)}</span></span></button>`; }).join('')}<button class="mate add" data-addp>+ בוט חדש</button></div></div>`
+    <div class="roster">${S.personas.map(p => { const pr = presence(p.id); const ac = ['working', 'thinking', 'waiting', 'paused'].includes(pr.state) ? actText(pr.task) : pr.task ? `אחרון: ${pr.task.title}` : (roleLine(p)); return `<button class="mate" data-gop="${p.id}">${personaAvatar(p, 44)}<span class="info"><span class="nm" dir="auto">${esc(p.name)}</span><span class="st-label ${pr.state}">${PRESENCE_LABEL[pr.state]}</span><span class="ac" dir="auto" title="${esc(ac)}">${esc(ac)}</span></span></button>`; }).join('')}<button class="mate add" data-addp>+ בוט חדש</button></div></div>`
     : `<div class="dash-sec"><div class="sec-h"><b>הצוות שלך</b></div><button class="mate add" data-addp style="padding:18px">+ הגדר את הבוט הראשון — מתכנת, מנהל קמפיינים, עוזר אישי…</button></div>`;
   const brief = `<div class="dash-sec"><div class="sec-h"><b>${pend.length ? '✋ צריך אותך' : '✓ שום דבר לא מחכה לך'}</b><span>${pend.length ? `${pend.length === 1 ? 'בוט אחד צריך' : pend.length + ' בוטים צריכים'} תשובה או אישור כדי להמשיך` : ''}${done.length ? ` · ${done.length} משימות טופלו ב‑24 השעות האחרונות${failed ? ` (${failed} נכשלו)` : ''}` : ''}</span></div>
     <div id="pendList">${pend.map(pendingCardHTML).join('')}</div></div>`;
@@ -778,7 +787,7 @@ function renderPersona(id) {
   const p = personaOf(id); if (!p) return renderHome();
   if (S.personaView !== id || !S.pdraft) S.pdraft = { model: p.model, effort: p.effort || '', perm: p.permissionMode || 'auto', chrome: !!p.chrome, deliver: { email: '', slack: '' } };
   S.view = 'persona'; S.current = null; S.personaView = id;
-  const firstLine = (String(p.role || '').split('\n').find(l => l.trim()) || '').replace(/^אתה\s+/, '');
+  const firstLine = roleLine(p);
   $('#main').innerHTML = `<div class="topbar"><button class="icon-btn menu-toggle" id="menuT">${ICON.menu}</button><div class="title"></div>
       <button class="chip" id="pReveal" title="תיקיית העבודה והזיכרון של הבוט">${ICON.folder.replace('<svg', '<svg width="13" height="13"')} תיקייה</button>
       <button class="chip" data-teach="${p.id}">🎓 ללמד בהדגמה</button>
@@ -1380,15 +1389,15 @@ function msgHTML(m, i, a) {
   const key = `${a.id}:${i}`, long = !running && ansText.length > 1300 && !S.expanded.has(key);
   const pop = answer && isLast && !S.popped.has(key) && (running || Date.now() - (m.ts || 0) < 15 * 60000);
   if (answer) S.popped.add(key);
-  const bub = answer ? `<div class="bub ${long ? 'long' : ''} ${pop ? 'pop' : ''}" data-key="${key}">${answer}${long ? `<button class="bub-more" data-expand="${key}">הצג הכל</button>` : ''}</div>` : '';
+  const bub = answer ? `<div class="bub ${long ? 'long' : ''} ${pop ? 'popin' : ''}" data-key="${key}">${answer}${long ? `<button class="bub-more" data-expand="${key}">הצג הכל</button>` : ''}</div>` : '';
   const outs = running ? '' : outputsHTML(m, a);
   let tail = '';
   if (running) {
     const lastB = m.blocks.at(-1);
     const doing = lastB?.type === 'tool' && lastB.result == null ? toolName(lastB.name) : (m.blocks.length ? (lastB?.type === 'text' && lastToolIdx < m.blocks.length - 1 ? 'כותב' : 'עובד') : (m.thinking ? 'חושב' : 'מתחיל'));
-    const waitingNow = S.pending.some(p => p.agentId === a.id);
+    const waitingNow = pendFor(a).length > 0;
     tail = a.paused ? '<div class="typing"><span class="st-label paused">⏸ מושהה — אתה בשליטה</span></div>'
-      : waitingNow ? '<div class="typing"><span class="st-label waiting">⏳ ממתין לך — ראה למטה</span></div>'
+      : waitingNow ? '<div class="typing"><span class="st-label waiting">⏳ מחכה לתשובה שלך — מעל תיבת ההקלדה</span></div>'
       : `<div class="typing"><i></i><i></i><i></i><span class="shimmer">${esc(doing)}…</span></div>`;
     const lastShot = m.blocks.filter(b => b.type === 'tool' && b.image).at(-1);
     if (lastShot && !paneVisible(a)) tail += `<div class="live"><div class="cap">${ICON.globe.replace('<svg', '<svg width="13" height="13"')} מה הבוט רואה עכשיו בכרום</div><img class="shot-link" src="${esc(lastShot.image)}" alt=""></div>`;
@@ -1402,7 +1411,7 @@ function msgHTML(m, i, a) {
   if (!running) {
     const check = pl ? planHTML(pl, false) : didHTML(m);
     const body = (answer ? `<div class="tc-ans ${long ? 'long' : ''}" data-key="${key}">${answer}${long ? `<button class="bub-more" data-expand="${key}">הצג הכל</button>` : ''}</div>` : '') + dash;
-    const card = check || body ? `<div class="turn-card ${pop ? 'pop' : ''}">${check}${body}${work ? `<div class="tc-tech">${work}</div>` : ''}</div>` : (work ? `<div class="work">${work}</div>` : '');
+    const card = check || body ? `<div class="turn-card ${pop ? 'popin' : ''}">${check}${body}${work ? `<div class="tc-tech">${work}</div>` : ''}</div>` : (work ? `<div class="work">${work}</div>` : '');
     return `<div class="msg bot done" data-i="${i}">${av}<div class="bot-col">${card}${outs}${err}${foot}</div></div>`;
   }
   return `<div class="msg bot running" data-i="${i}">${av}<div class="bot-col">${planHTML(pl, true)}${work ? `<div class="work">${work}</div>` : ''}${bub}${dash}${err}${tail}</div></div>`;
@@ -1532,8 +1541,9 @@ function renderAgent() {
       <div class="scroll" id="scroll">${isChat(a) ? heroHTML(a) : ''}${isChat(a) ? `<div class="thread older" id="older">${olderBarHTML(a)}${S.olderHTML[a.id] || ''}</div>` : ''}<div class="thread" id="thread">${a.messages.map((m, i) => msgHTML(m, i, a)).join('')}</div><div class="thread" id="agentExtra" style="padding-top:0">${agentExtraHTML(a)}</div></div>
       ${hasWorkspace(a) ? `<aside class="pane ${paneVisible(a) && S.paneSeen.has(a.id) ? 'open' : ''} ${S.paneFull ? 'full' : ''}" id="pane">${paneHTML(a)}</aside>` : ''}
     </div>
+    <div class="pend-dock" id="pendDock"></div>
     ${composerHTML(false)}`;
-  wireComposer(); wireTop();
+  wireComposer(); wireTop(); renderPendDock();
   $('#hdMore')?.addEventListener('click', e => { e.stopPropagation(); $('#hdMenu').classList.toggle('open'); });
   $('#paneBtn')?.addEventListener('click', () => { if (paneVisible(a)) { S.paneClosed.add(a.id); S.paneOpened.delete(a.id); } else { S.paneClosed.delete(a.id); S.paneOpened.add(a.id); } S.paneFull = false; if (!$('#pane')) return renderAgent(); syncPane(a); });
   // smooth slide-in the first time this task's workspace appears
@@ -1563,7 +1573,7 @@ S.heroPrev = {}; S.popped = new Set();
 function heroSayText(a) {
   if (a.status === 'running') {
     if (a.paused) return '⏸ עצרתי — אתה בשליטה';
-    if (S.pending.some(p => p.agentId === a.id)) return '✋ צריך ממך משהו — למטה';
+    if (pendFor(a).length) return '✋ צריך ממך משהו — ממש פה למטה';
     if (a.act?.kind === 'consult') return `🤔 רגע, בודק עם ${(a.act.names || []).join(' ו')}…`;
     const m = a.messages.at(-1);
     if (m?.role === 'assistant') {
@@ -1705,8 +1715,29 @@ function kidsHTML(a) {
   if (!kids.length && !parent) return '';
   return `<div class="thread" style="padding-top:0;padding-bottom:0"><div class="kids">${parent ? `<button class="chip" data-open="${parent.id}">↩ הועבר מ: ${esc(parent.title.slice(0, 40))}</button>` : ''}${kids.map(k => { const p = personaOf(k.personaId); return `<button class="chip" data-open="${k.id}"><span class="dot ${k.status}"></span>🤝 ${p ? esc(p.name) : 'בוט'}: ${esc(k.title.replace(/^↪\s*/, '').slice(0, 36))}</button>`; }).join('')}</div></div>`;
 }
+// The big face shrinks to a small strip when space is short (a request box is open, or a small window), so messages are never hidden behind it
+function heroFit() { const m = $('#main'); if (!m) return; m.classList.toggle('hero-mini', !!$('#pendDock.on') || innerHeight < 640); }
+addEventListener('resize', () => heroFit());
+// Requests that belong in this chat: this conversation, tasks it handed off, and (in a bot chat) any private conversation with that bot
+function pendFor(a) {
+  return S.pending.filter(p => { if (p.agentId === a.id) return true; const x = S.agents.find(y => y.id === p.agentId); if (!x) return false; return x.parentId === a.id || (isChat(a) && x.personaId === a.personaId && !x.channelId); });
+}
+function renderPendDock() {
+  const el = $('#pendDock'); if (!el || !S.current) return;
+  if (document.activeElement?.closest?.('#pendDock')) return; // don't wipe what the user is typing
+  const list = pendFor(S.current), ids = list.map(x => x.id).join(',');
+  if (el.dataset.ids === ids) return;
+  const isNew = list.some(x => !(el.dataset.ids || '').split(',').includes(x.id));
+  el.dataset.ids = ids;
+  el.innerHTML = list.length ? `<div class="pd-h">✋ ${list.length === 1 ? 'צריך ממך משהו כדי להמשיך' : `${list.length} דברים מחכים לך`}</div>${list.map(pendingCardHTML).join('')}` : '';
+  el.classList.toggle('on', !!list.length);
+  heroFit();
+  const ta = $('#input'), askQ = list.some(x => x.kind === 'question');
+  if (ta) { if (askQ) { ta.dataset.ph ||= ta.placeholder; ta.placeholder = 'כתוב כאן את התשובה שלך לבוט…'; } else if (ta.dataset.ph) { ta.placeholder = ta.dataset.ph; delete ta.dataset.ph; } }
+  if (isNew && list.length) { el.classList.remove('popin'); void el.offsetWidth; el.classList.add('popin'); try { faceDo?.(document.querySelector('#heroFace .bav'), 'x-wow', 1200); } catch {} }
+}
 function agentExtraHTML(a) {
-  const pend = S.pending.filter(p => p.agentId === a.id).map(pendingCardHTML).join('');
+  const pend = '';
   const tk = a.paused ? `<div class="takeover-bar">⏸ <span>הבוט מושהה ואתה בשליטה בכרום. סיים את מה שצריך (למשל אימות דו‑שלבי) ואז החזר לו את המושכות.</span><span class="sp"></span><button class="approve" data-resume>החזר שליטה</button></div>` : '';
   const teachBar = a.teach && a.status === 'running' ? `<div class="teach-bar"><h4>🎓 מצב לימוד — ${esc(personaOf(a.personaId)?.name || 'הבוט')} צופה בך</h4>
       <p>עבור לכרום ובצע את התהליך בטאב שהבוט פתח (בקבוצת הטאבים שלו), צעד אחר צעד. אפשר לכתוב כאן הערות תוך כדי ("עכשיו אני מסנן לפי השבוע האחרון"). כשתסיים — לחץ "סיימתי".${a.teachNotes ? ` · ${a.teachNotes} הערות נשלחו` : ''}</p>
@@ -2046,7 +2077,7 @@ function connect() {
         if (!S.settings.isApp && document.hidden && 'Notification' in window && Notification.permission === 'granted') new Notification(it.kind === 'question' ? 'בוט שואל אותך' : 'ממתין לאישור שלך', { body: it.question || actionLabel(it.tool_name) });
       }
       renderList(); renderDash(); updatePersonaLive();
-      if (S.view === 'agent' && S.current) { renderAgentExtra(); const i = S.current.messages.length - 1; if (i >= 0) updateMsg(i); }
+      if (S.view === 'agent' && S.current) { renderAgentExtra(); renderPendDock(); const i = S.current.messages.length - 1; if (i >= 0) updateMsg(i); }
     }
     if (d.type === 'mem') { S.settings.memPressure = d.pressure; if (S.view === 'settings') renderSettingsPage(); }
     if (d.type === 'goals') { S.goals = d.goals; if (S.view === 'memory' && (S.memTab || 'about') === 'goals' && !document.activeElement?.closest?.('#goalForm')) renderGoals(); }

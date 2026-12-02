@@ -75,7 +75,7 @@ button.chip:hover{color:var(--text);border-color:var(--line2)}
 .suggest{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:780px}
 .suggest button{padding:8px 14px;border-radius:999px;border:1px solid var(--line);color:#bdbdc4;font-size:13.5px;background:transparent}
 .suggest button:hover{background:var(--surface);color:var(--text)}
-.warn{max-width:820px;width:100%;border:1px solid #4d3a12;background:#1a1307;color:#ffd38a;border-radius:16px;padding:12px 16px;font-size:14px}
+div.warn{max-width:820px;width:100%;border:1px solid #4d3a12;background:#1a1307;color:#ffd38a;border-radius:16px;padding:12px 16px;font-size:14px}
 
 /* composer */
 .composer-wrap{width:100%;max-width:820px;margin:0 auto;padding:0 24px 20px;position:relative}
@@ -929,7 +929,7 @@ body.party .bav:nth-child(3n) .face-g,body.party .item:nth-child(3n) .bav .face-
 .hero-space{height:230px}
 .chat-mode .thread.older{padding-top:0}
 .bav.x-talk .m-base{animation:talk .16s ease-in-out infinite alternate}
-.chat-mode .bub.pop{animation:fromFace .55s cubic-bezier(.2,1.2,.4,1);transform-origin:top center}
+.chat-mode .bub.popin{animation:fromFace .55s cubic-bezier(.2,1.2,.4,1);transform-origin:top center}
 @keyframes fromFace{0%{opacity:0;transform:translateY(-70px) scale(.55)}60%{opacity:1}100%{opacity:1;transform:none}}
 @media (max-width:700px){.hero-face .bav{--s:84px}.hero-in{height:230px}.hero-space{height:160px}}
 .hero-face .bav .badge{display:none}
@@ -1086,4 +1086,22 @@ body.easy .bub,body.easy .md{line-height:1.7}
 .turn-card .tc-tech{padding:2px 10px;display:flex;flex-direction:column;align-items:flex-start}
 .turn-card .tc-tech .acts-group summary{opacity:.6;font-size:12.5px}
 .turn-card .tc-tech .acts-group summary .icons{display:none}
-.chat-mode .turn-card.pop{animation:fromFace .55s cubic-bezier(.2,1.2,.4,1);transform-origin:top center}
+.chat-mode .turn-card.popin{animation:fromFace .55s cubic-bezier(.2,1.2,.4,1);transform-origin:top center}
+
+/* v1.25 — requests pinned above the composer in chat */
+.pend-dock{display:none;width:min(760px,calc(100% - 32px));margin:0 auto 8px;max-height:46vh;overflow:auto;border-radius:18px;border:1.5px solid color-mix(in srgb,#d28e05 55%,var(--line));background:color-mix(in srgb,#d28e05 7%,var(--panel));padding:10px 10px 4px;box-shadow:0 -8px 30px rgba(0,0,0,.35);position:relative;z-index:5}
+.pend-dock.on{display:block}
+.pend-dock.popin{animation:dockIn .45s cubic-bezier(.2,1.3,.4,1)}
+@keyframes dockIn{from{transform:translateY(18px) scale(.97)}}
+.pend-dock .pd-h{font-weight:600;font-size:14px;padding:2px 6px 8px}
+.pend-dock .pcard{margin:0 0 8px;background:var(--panel)}
+.hero-mini .hero-in{height:96px;padding-top:6px}
+.hero-face{transition:transform .25s}
+.hero-mini .hero-face{transform:scale(.5);transform-origin:top center;margin-bottom:-52px}
+.hero-mini .hero-say{display:none}
+.hero-mini .hero-name{font-size:12px;padding:2px 10px;margin-top:-6px}
+.hero-mini .hero-space{height:82px}
+/* Hebrew inside code blocks / inline code reads right-to-left (SMS and push drafts) */
+.md pre[dir="rtl"]{direction:rtl;text-align:right;white-space:pre-wrap;font-family:inherit}
+.md pre[dir="rtl"] code{direction:rtl;unicode-bidi:normal;font-family:inherit;font-size:14px}
+.md code.he{direction:rtl;unicode-bidi:isolate;font-family:inherit}
