@@ -1794,7 +1794,7 @@ function settings() {
     isApp: !!host(), launchAtLogin: !!host()?.getLoginItem?.(),
     approvals: appSettings.approvals !== false, sensitiveTools: SENSITIVE_TOOLS, approvalCats: approvalCats(),
     keepAwake: appSettings.keepAwake || 'routines', autoResume: appSettings.autoResume !== false, port: PORT_ACTUAL,
-    askFirst: appSettings.askFirst || '', proactive: proactive(), smartModel: smartModelOn(), learning: learningOn(), watchdog: wdMinutes(), reflect: reflectConf(), lastReflectAt: appSettings.lastReflectAt || null, maxParallel: Number(appSettings.maxParallel) || 3, memPressure, lastScanAt: appSettings.lastScanAt || null,
+    askFirst: appSettings.askFirst || '', proactive: proactive(), onboarded: appSettings.onboarded ?? personas.length > 0, smartModel: smartModelOn(), learning: learningOn(), watchdog: wdMinutes(), reflect: reflectConf(), lastReflectAt: appSettings.lastReflectAt || null, maxParallel: Number(appSettings.maxParallel) || 3, memPressure, lastScanAt: appSettings.lastScanAt || null,
     slack: { enabled: !!s.enabled, hasBotToken: !!s.botToken, hasAppToken: !!s.appToken, allowedUsers: s.allowedUsers || [], ownerId: s.ownerId || '', ownerName: s.ownerName || '', state: slack.status() },
   };
 }
@@ -2032,6 +2032,7 @@ const server = http.createServer(async (req, res) => {
       if (typeof b.autoResume === 'boolean') { appSettings.autoResume = b.autoResume; saveSettings(); }
       if (typeof b.smartModel === 'boolean') { appSettings.smartModel = b.smartModel; saveSettings(); }
       if (typeof b.learning === 'boolean') { appSettings.learning = b.learning; saveSettings(); }
+      if (typeof b.onboarded === 'boolean') { appSettings.onboarded = b.onboarded; saveSettings(); }
       if ([0, 10, 20, 30, 45].includes(Number(b.watchdog)) && b.watchdog !== null && b.watchdog !== '') { appSettings.watchdog = Number(b.watchdog); saveSettings(); }
       if (b.reflect && typeof b.reflect === 'object') { const c = reflectConf(); appSettings.reflect = { enabled: typeof b.reflect.enabled === 'boolean' ? b.reflect.enabled : c.enabled, day: Number.isInteger(b.reflect.day) && b.reflect.day >= 0 && b.reflect.day <= 6 ? b.reflect.day : c.day, time: /^\d{2}:\d{2}$/.test(b.reflect.time) ? b.reflect.time : c.time }; saveSettings(); }
       if ([1, 2, 3, 4, 5, 6, 8].includes(Number(b.maxParallel))) { appSettings.maxParallel = Number(b.maxParallel); saveSettings(); nextSlot(); }

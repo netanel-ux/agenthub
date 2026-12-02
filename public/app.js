@@ -192,13 +192,13 @@ const ACTION_LABELS = {
   create_event: 'יצירת אירוע ביומן', update_event: 'עדכון אירוע ביומן', delete_event: 'מחיקת אירוע ביומן', respond_to_event: 'מענה להזמנה',
   ads_activate_entity: 'הפעלה/עצירה בפייסבוק אדס', ads_update_entity: 'שינוי בפייסבוק אדס', ads_create_campaign: 'יצירת קמפיין', ads_create_ad_set: 'יצירת ad set', ads_create_ad: 'יצירת מודעה', ads_boost_ig_post: 'קידום פוסט', ads_duplicate_entity: 'שכפול בפייסבוק אדס',
   Bash: 'הרצת פקודה בטרמינל', Write: 'כתיבת קובץ', Edit: 'עריכת קובץ', MultiEdit: 'עריכת קובץ', NotebookEdit: 'עריכת מחברת',
-  share_file: 'שיתוף קובץ', propose_agent: 'הצעת סוכן חדש', propose_routine: 'הצעת שגרה', apply_proposals: 'החלת שינויים באינטרקום', apollo_emailer_messages_send_now: 'שליחת מייל ב‑Apollo',
+  share_file: 'שיתוף קובץ', propose_agent: 'הצעת בוט חדש', propose_routine: 'הצעת שגרה', apply_proposals: 'החלת שינויים באינטרקום', apollo_emailer_messages_send_now: 'שליחת מייל ב‑Apollo',
 };
 const actionLabel = n => ACTION_LABELS[String(n).split('__').pop()] || toolName(n);
 function pendingCardHTML(it) {
   const a = S.agents.find(x => x.id === it.agentId) || (S.current?.id === it.agentId ? S.current : null);
   const p = personaOf(it.personaId);
-  const who = p ? p.name : 'סוכן כללי';
+  const who = p ? p.name : 'בוט כללי';
   const head = `<div class="ph">${p ? avatarHTML(p, 'waiting', 30) : avatarHTML(null, 'waiting', 30)}<div class="t"><b>${it.kind === 'question' ? `${esc(who)} שואל אותך` : `${esc(who)} מבקש אישור: ${esc(actionLabel(it.tool_name))}`}</b><span dir="auto">${esc(a?.title || it.title || '')} · ${fmtWhen(it.createdAt)}</span></div>${a?.channelId ? `<button class="mini" data-gochan="${a.channelId}">לקבוצה</button>` : a ? `<button class="mini" data-open="${a.id}">לשיחה</button>` : ''}</div>`;
   if (it.kind === 'routine') {
     const x = it.input || {}, f = x.freq || {};
@@ -210,13 +210,13 @@ function pendingCardHTML(it) {
   }
   if (it.kind === 'proposal') {
     const x = it.input || {};
-    return `<div class="pcard q" data-pend="${it.id}"><div class="ph">${p ? avatarHTML(p, 'waiting', 30) : avatarHTML(null, 'waiting', 30)}<div class="t"><b>${esc(who)} מציע סוכן חדש לצוות</b><span>${fmtWhen(it.createdAt)}</span></div></div>
+    return `<div class="pcard q" data-pend="${it.id}"><div class="ph">${p ? avatarHTML(p, 'waiting', 30) : avatarHTML(null, 'waiting', 30)}<div class="t"><b>${esc(who)} מציע בוט חדש לצוות</b><span>${fmtWhen(it.createdAt)}</span></div></div>
       ${it.question ? `<div class="q-text" dir="auto" style="font-size:14px;color:#cfd8ef">💡 ${esc(it.question)}</div>` : ''}
-      <div class="kv" style="grid-template-columns:70px 60px 1fr 120px"><label>סוכן</label><input class="inp" data-f="emoji" value="${esc(x.emoji || '🤖')}" style="text-align:center"><input class="inp" data-f="name" dir="auto" value="${esc(x.name || '')}"><input class="inp ltr" data-f="handle" placeholder="handle" value="${esc(x.handle || '')}"></div>
+      <div class="kv" style="grid-template-columns:70px 60px 1fr 120px"><label>בוט</label><input class="inp" data-f="emoji" value="${esc(x.emoji || '🤖')}" style="text-align:center"><input class="inp" data-f="name" dir="auto" value="${esc(x.name || '')}"><input class="inp ltr" data-f="handle" placeholder="handle" value="${esc(x.handle || '')}"></div>
       <textarea class="inp" data-f="role" dir="auto" style="min-height:150px">${esc(x.role || '')}</textarea>
       <div class="acts" style="margin-top:8px"><select class="inp" data-f="model" style="width:auto">${S.models.map(m => `<option value="${m.id}" ${m.id === x.model ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select>
         <label class="st-label" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-f="chrome" ${x.chrome ? 'checked' : ''}> גישה לכרום</label></div>
-      <div class="acts"><button class="approve" data-allow>צור את הסוכן</button><button class="ghost" data-deny>לא עכשיו</button><input class="inp" data-reason placeholder="למה לא / מה לשנות (לא חובה)" dir="auto" style="flex:1;min-width:160px"></div></div>`;
+      <div class="acts"><button class="approve" data-allow>צור את הבוט</button><button class="ghost" data-deny>לא עכשיו</button><input class="inp" data-reason placeholder="למה לא / מה לשנות (לא חובה)" dir="auto" style="flex:1;min-width:160px"></div></div>`;
   }
   if (it.kind === 'question') {
     return `<div class="pcard q" data-pend="${it.id}">${head}<div class="q-text md" dir="auto">${md(it.question)}</div>
@@ -335,7 +335,7 @@ function fmtWhen(ts) {
   if (diff > 1 && diff < 7) return 'יום ' + DAYS[d.getDay()] + ' ' + t;
   return d.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' }) + ' ' + t;
 }
-const EVENT_SRC = { email: { icon: '📨', label: 'מייל חדש', ph: 'from:client@acme.com  /  subject:חשבונית  /  is:important', hint: 'שאילתת חיפוש של Gmail. ריק = כל מייל חדש בתיבה.' }, slack: { icon: '💬', label: 'הודעה בסלאק', ph: '#ads-alerts  /  "דחוף" in:#marketing', hint: 'שם ערוץ (כל הודעה חדשה בו) או שאילתת חיפוש של סלאק. הודעות שלך לא נספרות.' }, folder: { icon: '📁', label: 'קובץ חדש בתיקייה', ph: '~/Downloads/invoices', hint: 'כל קובץ חדש שנכנס לתיקייה (לא בתתי־תיקיות) מפעיל את השגרה, והסוכן מקבל את הנתיב שלו.' }, webhook: { icon: '🔗', label: 'Webhook', ph: '', hint: 'כתובת מקומית שכל כלי במחשב (n8n מקומי, Shortcuts, סקריפט) יכול לשלוח אליה POST — התוכן מגיע לסוכן.' } };
+const EVENT_SRC = { email: { icon: '📨', label: 'מייל חדש', ph: 'from:client@acme.com  /  subject:חשבונית  /  is:important', hint: 'שאילתת חיפוש של Gmail. ריק = כל מייל חדש בתיבה.' }, slack: { icon: '💬', label: 'הודעה בסלאק', ph: '#ads-alerts  /  "דחוף" in:#marketing', hint: 'שם ערוץ (כל הודעה חדשה בו) או שאילתת חיפוש של סלאק. הודעות שלך לא נספרות.' }, folder: { icon: '📁', label: 'קובץ חדש בתיקייה', ph: '~/Downloads/invoices', hint: 'כל קובץ חדש שנכנס לתיקייה (לא בתתי־תיקיות) מפעיל את השגרה, והבוט מקבל את הנתיב שלו.' }, webhook: { icon: '🔗', label: 'Webhook', ph: '', hint: 'כתובת מקומית שכל כלי במחשב (n8n מקומי, Shortcuts, סקריפט) יכול לשלוח אליה POST — התוכן מגיע לבוט.' } };
 function freqText(f = {}) {
   if (f.type === 'event') { const e = EVENT_SRC[f.source] || EVENT_SRC.email; return `${e.icon} ${e.label}${f.source === 'folder' && f.folder ? ' · ' + f.folder : f.query ? ' · ' + f.query : ''}`; }
   if (f.type === 'interval') { const m = f.everyMinutes; return m % 60 === 0 ? (m === 60 ? 'כל שעה' : `כל ${m / 60} שעות`) : `כל ${m} דקות`; }
@@ -358,7 +358,7 @@ function md(text) {
 
 /* ---------------- tools ---------------- */
 const CHROME_ACTIONS = { navigate: 'ניווט', computer: 'פעולה בדף', browser_batch: 'רצף פעולות', tabs_create_mcp: 'טאב חדש', tabs_close_mcp: 'סגירת טאב', tabs_context_mcp: 'טאבים', read_page: 'קריאת דף', get_page_text: 'קריאת טקסט', find: 'חיפוש בדף', form_input: 'מילוי טופס', javascript_tool: 'הרצת JS', file_upload: 'העלאת קובץ', resize_window: 'שינוי גודל', list_connected_browsers: 'דפדפנים מחוברים', select_browser: 'בחירת דפדפן', switch_browser: 'החלפת דפדפן', read_console_messages: 'קונסול', read_network_requests: 'בקשות רשת', gif_creator: 'הקלטת GIF', upload_image: 'העלאת תמונה' };
-const HUB_TOOLS = { show_dashboard: '📊 דשבורד',  delegate: '🤝 העברה לעמית', ask_human: '❓ שאלה אליך', list_agents: '👥 רשימת הצוות', save_skill: '💡 שמירת מיומנות', vault_get: '🔐 כספת', hub_activity: '📋 פעילות הצוות', propose_agent: '🧭 הצעת סוכן', propose_routine: '⏰ הצעת שגרה', teach_status: '🎓 צופה בך', group_assign: '🤝 העברה בקבוצה', group_post: '📣 עדכון לקבוצה', ask_teammate: '🤔 התייעצות עם עמית', recall: '🧠 חיפוש בשיחות קודמות', follow_up: '🔁 קביעת מעקב', task_plan: '📋 תוכנית', task_step: '✔️ התקדמות בתוכנית' };
+const HUB_TOOLS = { show_dashboard: '📊 דשבורד',  delegate: '🤝 העברה לעמית', ask_human: '❓ שאלה אליך', list_agents: '👥 רשימת הצוות', save_skill: '💡 שמירת מיומנות', vault_get: '🔐 כספת', hub_activity: '📋 פעילות הצוות', propose_agent: '🧭 הצעת בוט', propose_routine: '⏰ הצעת שגרה', teach_status: '🎓 צופה בך', group_assign: '🤝 העברה בקבוצה', group_post: '📣 עדכון לקבוצה', ask_teammate: '🤔 התייעצות עם עמית', recall: '🧠 חיפוש בשיחות קודמות', follow_up: '🔁 קביעת מעקב', task_plan: '📋 תוכנית', task_step: '✔️ התקדמות בתוכנית' };
 function toolName(n) {
   if (n.startsWith('mcp__agent-hub__')) return HUB_TOOLS[n.split('__').pop()] || n.split('__').pop();
   if (n.startsWith('mcp__claude-in-chrome__')) { const act = n.split('__').pop(); return '🌐 Chrome · ' + (CHROME_ACTIONS[act] || act); }
@@ -412,7 +412,7 @@ function renderList() {
         const role = String(p.role || '').split('\n')[0].replace(/^אתה\s+/, '').slice(0, 60);
         return `<div class="item bot ${S.view === 'persona' && S.personaView === p.id || (S.view === 'agent' && S.current?.personaId === p.id && !S.current?.channelId) ? 'active' : ''}" data-pid="${p.id}" data-tip="${esc(tip)}" role="button" tabindex="0">${personaAvatar(p, 28)}<span class="t"><span class="nm" dir="auto">${esc(p.name)}</span><span class="sub" dir="auto">${['working', 'thinking', 'waiting', 'paused', 'blocked'].includes(pr.state) ? esc(actText(pr.task) || PRESENCE_LABEL[pr.state]) : esc(role)}</span></span>${comp ? '<span class="pdot"></span>' : ''}${run ? `<span class="run">${run}</span>` : ''}</div>`;
       }).join('')
-    : `<button class="item" data-addp style="color:var(--muted)"><span class="em">+</span><span class="t">הגדר סוכן ראשון</span></button>`;
+    : `<button class="item" data-addp style="color:var(--muted)"><span class="em">+</span><span class="t">הגדר בוט ראשון</span></button>`;
   const chans = S.channels.map(c => {
     const run = S.agents.filter(a => a.channelId === c.id && a.status === 'running').length;
     const waiting = S.pending.some(x => S.agents.find(a => a.id === x.agentId)?.channelId === c.id);
@@ -422,7 +422,7 @@ function renderList() {
   const genRun = gen.filter(a => a.status === 'running').length;
   el.innerHTML = `<div class="group gh">הבוטים שלי<button class="add" data-addp title="בוט חדש">+</button></div>${team}
     ${S.personas.length ? `<div class="group gh">צ'אטים קבוצתיים<button class="add" data-addch title="צ'אט קבוצתי חדש">+</button></div>${chans}` : ''}
-    ${gen.length ? `<div class="group">כללי</div><div class="item ${S.view === 'general' || (S.view === 'agent' && S.current && !S.current.personaId && !S.current.channelId) ? 'active' : ''}" data-general role="button" tabindex="0"><span class="em">🤖</span><span class="t">משימות בלי סוכן</span>${genRun ? `<span class="run">${genRun}</span>` : `<span class="run" style="color:var(--dim)">${gen.length}</span>`}</div>` : ''}`;
+    ${gen.length ? `<div class="group">כללי</div><div class="item ${S.view === 'general' || (S.view === 'agent' && S.current && !S.current.personaId && !S.current.channelId) ? 'active' : ''}" data-general role="button" tabindex="0"><span class="em">🤖</span><span class="t">משימות בלי בוט</span>${genRun ? `<span class="run">${genRun}</span>` : `<span class="run" style="color:var(--dim)">${gen.length}</span>`}</div>` : ''}`;
 }
 function renderUsage() {
   const w = S.usage?.unifiedWindows;
@@ -492,7 +492,7 @@ const uploading = k => attList(k).some(f => f.uploading);
 /* ---------------- composer ---------------- */
 function deliverFields(d, idp) {
   return `<div class="field"><label>מייל (Gmail)</label><div class="in-row"><input class="inp ltr" id="${idp}Email" placeholder="name@company.com" value="${esc(d.email)}">${S.me.email ? `<button type="button" class="mini" data-me="${idp}Email">אליי</button>` : ''}</div></div>
-  <div class="field"><label>סלאק</label><div class="in-row"><input class="inp" id="${idp}Slack" placeholder="#ערוץ, שם של אדם, או me" value="${esc(d.slack)}"><button type="button" class="mini" data-meslack="${idp}Slack">אליי</button></div><small>כשהסוכן מסיים, התוצאה נשלחת אוטומטית ליעדים האלה.</small></div>`;
+  <div class="field"><label>סלאק</label><div class="in-row"><input class="inp" id="${idp}Slack" placeholder="#ערוץ, שם של אדם, או me" value="${esc(d.slack)}"><button type="button" class="mini" data-meslack="${idp}Slack">אליי</button></div><small>כשהבוט מסיים, התוצאה נשלחת אוטומטית ליעדים האלה.</small></div>`;
 }
 function composerHTML(isHome) {
   const a = S.current;
@@ -502,24 +502,24 @@ function composerHTML(isHome) {
   const pSel = S.view === 'home' ? (S.personas.length ? S.draft.persona : 'none') : null;
   const usesPersonaDefaults = pSel && pSel !== 'none';
   const pSelP = personaOf(pSel);
-  const personaChip = S.view === 'home' && S.personas.length ? `<div class="pick" data-pick="persona"><button type="button" class="set">${pSel === 'auto' ? '✨ <span>ניתוב אוטומטי</span>' : pSelP ? `<span>${esc(pname(pSelP))}</span>` : '🤖 <span>סוכן כללי</span>'}</button><div class="pop wide">
-      <button type="button" class="opt ${pSel === 'auto' ? 'sel' : ''}" data-v="auto"><b>✨ ניתוב אוטומטי<span class="ck">${ICON.check}</span></b><span>המשימה עוברת לסוכן המתאים לפי התוכן</span></button>
+  const personaChip = S.view === 'home' && S.personas.length ? `<div class="pick" data-pick="persona"><button type="button" class="set">${pSel === 'auto' ? '✨ <span>הבוט המתאים יבחר לבד</span>' : pSelP ? `<span>${esc(pname(pSelP))}</span>` : '🤖 <span>בוט כללי</span>'}</button><div class="pop wide">
+      <button type="button" class="opt ${pSel === 'auto' ? 'sel' : ''}" data-v="auto"><b>✨ הבוט המתאים יבחר לבד<span class="ck">${ICON.check}</span></b><span>המשימה עוברת לבוט המתאים לפי התוכן</span></button>
       ${S.personas.map(p => `<button type="button" class="opt ${p.id === pSel ? 'sel' : ''}" data-v="${p.id}"><b>${esc(pname(p))}<span class="ck">${ICON.check}</span></b><span dir="auto">${esc(String(p.role || '').split('\n')[0].slice(0, 90))}</span></button>`).join('')}
-      <button type="button" class="opt ${pSel === 'none' ? 'sel' : ''}" data-v="none"><b>🤖 סוכן כללי<span class="ck">${ICON.check}</span></b><span>בלי תפקיד מוגדר — בוחרים מודל והגדרות ידנית</span></button>
+      <button type="button" class="opt ${pSel === 'none' ? 'sel' : ''}" data-v="none"><b>🤖 בוט כללי<span class="ck">${ICON.check}</span></b><span>בלי תפקיד מוגדר — בוחרים מודל והגדרות ידנית</span></button>
     </div></div>` : '';
-  const cwdChip = S.view === 'home' && !usesPersonaDefaults ? `<div class="pick" data-pick="cwd"><button type="button">${ICON.folder}<span>${S.draft.cwd ? esc(S.draft.cwd.split('/').filter(Boolean).pop()) : 'תיקייה חדשה'}</span></button><div class="pop"><div class="field"><input class="inp ltr" id="cwdInput" placeholder="~/Projects/my-app" value="${esc(S.draft.cwd)}"><small>תיקיית העבודה של הסוכן. ריק = תיקייה חדשה ונקייה לכל משימה.</small></div></div></div>` : '';
+  const cwdChip = S.view === 'home' && !usesPersonaDefaults ? `<div class="pick" data-pick="cwd"><button type="button">${ICON.folder}<span>${S.draft.cwd ? esc(S.draft.cwd.split('/').filter(Boolean).pop()) : 'תיקייה חדשה'}</span></button><div class="pop"><div class="field"><input class="inp ltr" id="cwdInput" placeholder="~/Projects/my-app" value="${esc(S.draft.cwd)}"><small>תיקיית העבודה של הבוט. ריק = תיקייה חדשה ונקייה לכל משימה.</small></div></div></div>` : '';
   return `<div class="composer-wrap">
     <div class="slash" id="slash"></div>
     <form class="composer" id="composer">
       <div class="att-row" id="attRow"></div>
-      <textarea id="input" rows="1" dir="auto" placeholder="${S.view === 'persona' ? `כתוב ל${esc(personaOf(S.personaView)?.name || 'בוט')}…` : isHome ? 'מה צריך לבצע? (/ לכישורים)' : (a?.status === 'running' ? 'עובד על זה — מה שתכתוב יישלח כשיסיים' : isChat(a) ? `כתוב ל${esc(personaOf(a.personaId).name)}…` : 'כתוב הודעה…')}"></textarea>
+      <textarea id="input" rows="1" dir="auto" placeholder="${S.view === 'persona' ? `כתוב ל${esc(personaOf(S.personaView)?.name || 'בוט')}…` : isHome ? 'כתוב כאן מה אתה צריך, במילים שלך…' : (a?.status === 'running' ? 'עובד על זה — מה שתכתוב יישלח כשיסיים' : isChat(a) ? `כתוב ל${esc(personaOf(a.personaId).name)}…` : 'כתוב הודעה…')}"></textarea>
       <div class="c-row">
         ${personaChip}
         <span class="c-more ${S.optsOpen || hasDeliver(dl) ? 'open' : ''}" id="cMore">
         ${usesPersonaDefaults ? '' : `<div class="pick" data-pick="model"><button type="button">${ICON.cpu}<span>${esc(modelLabel(d.model))}</span></button><div class="pop">${S.models.map(m => `<button type="button" class="opt ${m.id === d.model ? 'sel' : ''}" data-v="${m.id}"><b>${esc(m.label)}<span class="ck">${ICON.check}</span></b>${m.hint ? `<span>${esc(m.hint)}</span>` : ''}</button>`).join('')}</div></div>
         <div class="pick" data-pick="effort"><button type="button">${ICON.bolt}<span>${d.effort ? 'מאמץ ' + EFFORT_LABEL[d.effort] : 'מאמץ'}</span></button><div class="pop">${S.efforts.map(e => `<button type="button" class="opt ${e === d.effort ? 'sel' : ''}" data-v="${e}"><b>${EFFORT_LABEL[e]}<span class="ck">${ICON.check}</span></b></button>`).join('')}</div></div>
         <div class="pick" data-pick="perm"><button type="button">${ICON.shield}<span>${esc(permLabel(d.perm))}</span></button><div class="pop">${S.perms.map(p => `<button type="button" class="opt ${p.id === d.perm ? 'sel' : ''}" data-v="${p.id}"><b>${esc(p.label)}<span class="ck">${ICON.check}</span></b><span>${esc(p.hint)}</span></button>`).join('')}</div></div>`}
-        ${usesPersonaDefaults ? '' : (() => { const on = S.view === 'agent' ? !!a?.chrome : !!draft().chrome; return `<div class="pick"><button type="button" id="chromeToggle" class="${on ? 'toggle-on' : ''}" title="${on ? 'הסוכן יכול לפתוח טאבים, לגלול וללחוץ בכרום שלך' : 'לחץ כדי לתת לסוכן גישה לכרום (תוסף Claude in Chrome)'}">${ICON.globe}<span>כרום${on ? ' ✓' : ''}</span></button></div>`; })()}
+        ${usesPersonaDefaults ? '' : (() => { const on = S.view === 'agent' ? !!a?.chrome : !!draft().chrome; return `<div class="pick"><button type="button" id="chromeToggle" class="${on ? 'toggle-on' : ''}" title="${on ? 'הבוט יכול לפתוח טאבים, לגלול וללחוץ בכרום שלך' : 'לחץ כדי לתת לבוט גישה לכרום (תוסף Claude in Chrome)'}">${ICON.globe}<span>כרום${on ? ' ✓' : ''}</span></button></div>`; })()}
         <div class="pick" data-pick="deliver"><button type="button" class="${hasDeliver(dl) ? 'set' : ''}">${ICON.mail}<span>${esc(deliverLabel(dl))}</span></button><div class="pop wide">${deliverFields(dl, 'cd')}<div class="field" style="display:flex;gap:6px"><button type="button" class="mini" id="dlApply">אישור</button>${hasDeliver(dl) ? '<button type="button" class="mini" id="dlClear">ללא שליחה</button>' : ''}</div></div></div>
         ${cwdChip}
         <button type="button" class="icon-pick" id="slashBtn" title="פקודות ומיומנויות">/</button></span>
@@ -577,7 +577,7 @@ function wireComposer() {
       } else if (!isHome && S.current) {
         const r = await api(`/api/agents/${S.current.id}/message`, { method: 'POST', body: { prompt, model: S.current.model, effort: S.current.effort, permissionMode: S.current.permissionMode, chrome: !!S.current.chrome, deliver: S.turnDeliver, files } });
         S.attach[ak] = []; renderAtt('#attRow', ak);
-        if (r.queued) toast('הסוכן באמצע עבודה — ההודעה בתור ותישלח ברגע שיסיים');
+        if (r.queued) toast('הבוט באמצע עבודה — ההודעה בתור ותישלח ברגע שיסיים');
         store.set('draft:' + S.current.id, '');
         S.turnDeliver = { email: '', slack: '' };
         ta.value = ''; fit();
@@ -599,7 +599,7 @@ function wireComposer() {
         draft().deliver = { email: '', slack: '' }; S.attach[ak] = [];
         upsertSummary(agent);
         openAgent(agent.id, agent);
-        if (agent.routed) { const p = personaOf(agent.personaId); toast(p ? `הועבר ל${p.emoji || ''} ${p.name}` : 'הועבר לסוכן כללי'); }
+        if (agent.routed) { const p = personaOf(agent.personaId); toast(p ? `הועבר ל${p.emoji || ''} ${p.name}` : 'הועבר לבוט כללי'); }
         if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
       }
     } catch (err) { toast(err.message); restore(); const sb = $('#sendBtn'); if (sb) { sb.disabled = false; sb.innerHTML = ICON.send; } }
@@ -676,25 +676,24 @@ function slashKey(e) {
 
 /* ---------------- home ---------------- */
 const SUGGEST = [
-  'סכם לי את המיילים החשובים מהיומיים האחרונים',
-  'מה יש לי ביומן היום? הכן לי תדריך לכל פגישה',
-  'בדוק מה חדש בערוצי הסלאק שלי וסכם',
-  'בצע ביקורת SEO לאתר example.com',
-  'צור לי סקריפט פייתון שמנקה קבצי CSV בתיקייה',
+  'מה חשוב לי היום במייל?',
+  'מה יש לי ביומן מחר?',
+  'תכתוב לי הודעת תודה קצרה ללקוח',
+  'תשווה לי בין 3 מכונות קפה עד ₪1,000',
 ];
 function greeting() { const h = new Date().getHours(); return h < 5 ? 'לילה טוב' : h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : h < 21 ? 'ערב טוב' : 'לילה טוב'; }
 const SRC_ICON = { email: '📨', calendar: '📅', slack: '💬', activity: '📋', goal: '🎯' };
 function suggCardHTML(x) {
   const p = personaOf(x.personaId), open = S.suggEdit === x.id;
   return `<div class="sugg" data-sugg="${x.id}"><div class="sg-h">${p ? personaAvatar(p, 30) : avatarHTML(null, 'idle', 30)}<div class="t"><b dir="auto">${esc(x.title)}</b><span dir="auto">${SRC_ICON[x.source] || '💡'} ${esc(x.why || '')}</span></div></div>
-    ${open ? `<textarea class="inp" data-sg-task dir="auto" style="min-height:110px;margin-top:8px">${esc(x.task)}</textarea><select class="inp" data-sg-p style="width:auto;margin-top:6px"><option value="">🤖 סוכן כללי</option>${S.personas.map(pp => `<option value="${pp.id}" ${pp.id === x.personaId ? 'selected' : ''}>${esc(pname(pp))}</option>`).join('')}</select>` : ''}
+    ${open ? `<textarea class="inp" data-sg-task dir="auto" style="min-height:110px;margin-top:8px">${esc(x.task)}</textarea><select class="inp" data-sg-p style="width:auto;margin-top:6px"><option value="">🤖 בוט כללי</option>${S.personas.map(pp => `<option value="${pp.id}" ${pp.id === x.personaId ? 'selected' : ''}>${esc(pname(pp))}</option>`).join('')}</select>` : ''}
     <div class="acts"><button class="approve" data-sg-go>${p ? `${esc(p.name)} — תטפל בזה` : 'בצע'}</button><button class="ghost" data-sg-edit>${open ? 'סגור עריכה' : 'ערוך'}</button><button class="ghost" data-sg-no>לא רלוונטי</button></div></div>`;
 }
 function suggHTML() {
   const list = (S.suggestions || []).filter(x => x.status === 'new').sort((a, b) => b.ts - a.ts);
   const scan = S.agents.find(a => a.title === '💡 סריקה יזומה' && a.status === 'running');
   const pa = S.settings.proactive || {};
-  if (!list.length && !scan && !pa.enabled) return '';
+  if (!list.length && !scan) return ''; // nothing to show → no empty section
   return `<div class="dash-sec"><div class="sec-h"><b>💡 הצעות בשבילך</b><span>${scan ? '<i class="spin"></i> הצוות סורק מיילים, יומן וסלאק…' : list.length ? `${list.length} דברים שהצוות יכול להוריד ממך` : pa.enabled ? `הסריקה הבאה ${pa.time || '08:10'}` : ''}</span><span style="flex:1"></span>${scan ? `<button class="mini" data-open="${scan.id}">צפה</button>` : '<button class="mini" data-scan>סרוק עכשיו</button>'}</div>
     ${list.map(suggCardHTML).join('') || (scan ? '' : '<div class="hint-line" style="text-align:start;margin:0">אין הצעות פתוחות. כל בוקר הצוות עובר על המיילים, היומן והסלאק ומציע דברים שאפשר לקחת ממך.</div>')}</div>`;
 }
@@ -713,7 +712,7 @@ function stRowHTML(t) {
     <button class="st-check ${done ? 'on' : ''}" data-st-done title="${done ? 'סמן כלא בוצע' : 'סמן כבוצע (מתעדכן גם בסלאק)'}">${done ? '✓' : ''}</button>
     <div class="st-body"><div class="st-t" dir="auto">${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener">${esc(t.title)}</a>` : esc(t.title)} ${st}${t.syncError ? `<span class="st-badge failed">${esc(t.syncError)}</span>` : ''}</div>
       ${t.result && !done ? `<div class="st-res" dir="auto">${esc(t.result)}</div>` : t.detail && !done ? `<div class="st-d" dir="auto">${esc(t.detail)}</div>` : ''}
-      ${open ? `<div class="st-edit"><select class="inp" data-st-p style="width:auto"><option value="">🤖 סוכן כללי</option>${S.personas.map(pp => `<option value="${pp.id}" ${pp.id === t.personaId ? 'selected' : ''}>${esc(pname(pp))}</option>`).join('')}</select><input class="inp" data-st-extra dir="auto" placeholder="הנחיה נוספת (לא חובה) — למשל: רק תכין טיוטה"><button class="mini go" data-st-run>שלח</button></div>` : ''}</div>
+      ${open ? `<div class="st-edit"><select class="inp" data-st-p style="width:auto"><option value="">🤖 בוט כללי</option>${S.personas.map(pp => `<option value="${pp.id}" ${pp.id === t.personaId ? 'selected' : ''}>${esc(pname(pp))}</option>`).join('')}</select><input class="inp" data-st-extra dir="auto" placeholder="הנחיה נוספת (לא חובה) — למשל: רק תכין טיוטה"><button class="mini go" data-st-run>שלח</button></div>` : ''}</div>
     <div class="st-acts">${go}</div></div>`;
 }
 function stasksHTML() {
@@ -735,12 +734,12 @@ function dashHTML() {
   const done = S.agents.filter(a => a.status !== 'running' && a.updatedAt >= since && !a.parentId && !a.channelId).slice(0, 8);
   const failed = done.filter(a => a.status === 'error').length;
   const team = S.personas.length ? `<div class="dash-sec"><div class="sec-h"><b>הצוות שלך</b><span>${S.personas.filter(p => ['working', 'thinking', 'waiting', 'paused'].includes(presence(p.id).state)).length} פעילים עכשיו</span></div>
-    <div class="roster">${S.personas.map(p => { const pr = presence(p.id); const ac = ['working', 'thinking', 'waiting', 'paused'].includes(pr.state) ? actText(pr.task) : pr.task ? `אחרון: ${pr.task.title}` : (String(p.role || '').split('\n')[0]); return `<button class="mate" data-gop="${p.id}">${personaAvatar(p, 44)}<span class="info"><span class="nm" dir="auto">${esc(p.name)}</span><span class="st-label ${pr.state}">${PRESENCE_LABEL[pr.state]}</span><span class="ac" dir="auto" title="${esc(ac)}">${esc(ac)}</span></span></button>`; }).join('')}<button class="mate add" data-addp>+ סוכן חדש</button></div></div>`
-    : `<div class="dash-sec"><div class="sec-h"><b>הצוות שלך</b></div><button class="mate add" data-addp style="padding:18px">+ הגדר את הסוכן הראשון — מתכנת, מנהל קמפיינים, עוזר אישי…</button></div>`;
-  const brief = `<div class="dash-sec"><div class="sec-h"><b>${greeting()}</b><span>${pend.length ? `${pend.length} ממתינים ל"כן" שלך` : 'אין שום דבר שממתין לך'}${done.length ? ` · ${done.length} משימות טופלו ב‑24 השעות האחרונות${failed ? ` (${failed} נכשלו)` : ''}` : ''}</span></div>
+    <div class="roster">${S.personas.map(p => { const pr = presence(p.id); const ac = ['working', 'thinking', 'waiting', 'paused'].includes(pr.state) ? actText(pr.task) : pr.task ? `אחרון: ${pr.task.title}` : (String(p.role || '').split('\n')[0]); return `<button class="mate" data-gop="${p.id}">${personaAvatar(p, 44)}<span class="info"><span class="nm" dir="auto">${esc(p.name)}</span><span class="st-label ${pr.state}">${PRESENCE_LABEL[pr.state]}</span><span class="ac" dir="auto" title="${esc(ac)}">${esc(ac)}</span></span></button>`; }).join('')}<button class="mate add" data-addp>+ בוט חדש</button></div></div>`
+    : `<div class="dash-sec"><div class="sec-h"><b>הצוות שלך</b></div><button class="mate add" data-addp style="padding:18px">+ הגדר את הבוט הראשון — מתכנת, מנהל קמפיינים, עוזר אישי…</button></div>`;
+  const brief = `<div class="dash-sec"><div class="sec-h"><b>${pend.length ? '✋ צריך אותך' : '✓ שום דבר לא מחכה לך'}</b><span>${pend.length ? `${pend.length === 1 ? 'בוט אחד צריך' : pend.length + ' בוטים צריכים'} תשובה או אישור כדי להמשיך` : ''}${done.length ? ` · ${done.length} משימות טופלו ב‑24 השעות האחרונות${failed ? ` (${failed} נכשלו)` : ''}` : ''}</span></div>
     <div id="pendList">${pend.map(pendingCardHTML).join('')}</div></div>`;
   const feed = done.length ? `<div class="dash-sec"><div class="sec-h"><b>מה טופל</b></div><div class="feed">${done.map(a => { const p = personaOf(a.personaId); return `<button class="trow" data-open="${a.id}">${avatarHTML(p, stateOfTask(a), 24)}<span class="tt" dir="auto">${p ? esc(p.name) + ' · ' : ''}${esc(a.title)}</span><span class="pv" dir="auto">${esc(a.preview || '')}</span><span class="tm">${fmtWhen(a.updatedAt)}</span></button>`; }).join('')}</div></div>` : '';
-  return brief + stasksHTML() + suggHTML() + team + feed;
+  return brief + team + suggHTML() + stasksHTML() + feed;
 }
 function renderDash() { const d = $('#dash'); if (d && S.view === 'home') { const typing = document.activeElement?.closest?.('.pcard, .sugg, .stask'); if (!typing) d.innerHTML = dashHTML(); } }
 function renderHome() {
@@ -749,7 +748,7 @@ function renderHome() {
   $('#main').innerHTML = `<div class="topbar"><button class="icon-btn menu-toggle" id="menuT">${ICON.menu}</button></div>
   <div class="home dash">
     ${S.claudeFound === false ? '<div class="warn">לא נמצא Claude Code במחשב. התקן אותו מ‑claude.com/claude-code, הרץ <code>claude</code> בטרמינל כדי להתחבר עם החשבון שלך, ואז פתח מחדש את Agent Hub.</div>' : ''}
-    <h1 style="font-size:30px">${ICON.logo.replace('<svg', '<svg style="width:30px;height:30px"')}Agent Hub</h1>
+    <h1 class="home-hi">${greeting()} 👋</h1><div class="home-sub">${S.pending.length ? `יש ${S.pending.length === 1 ? 'דבר אחד' : S.pending.length + ' דברים'} שמחכים לך — למטה` : S.personas.length ? 'מה תרצה שהבוטים יעשו היום?' : 'כתוב מה אתה צריך, או הקם קודם את הצוות שלך'}</div>
     ${composerHTML(true)}
     ${S.personas.length ? '' : `<div class="suggest">${SUGGEST.map(s => `<button type="button" dir="auto">${esc(s)}</button>`).join('')}</div>`}
     <div id="dash" style="display:contents">${dashHTML()}</div>
@@ -772,16 +771,16 @@ function personaTasksHTML(p) {
 }
 function personaTasksHTML_old(p) {
   const tasks = S.agents.filter(a => a.personaId === p.id);
-  if (!tasks.length) return '<div class="hint-line">עוד אין משימות לסוכן הזה. כל משימה שתעביר אליו — מכאן, מהמסך הראשי או מסלאק — תופיע כאן.</div>';
+  if (!tasks.length) return '<div class="hint-line">עוד אין משימות לבוט הזה. כל משימה שתעביר אליו — מכאן, מהמסך הראשי או מסלאק — תופיע כאן.</div>';
   return `<div class="section-t">משימות של ${esc(p.name)}</div>` + tasks.slice(0, 50).map(a => `<button class="trow" data-open="${a.id}"><span class="dot ${a.status}"></span><span class="tt" dir="auto">${esc(a.title)}</span>${a.source === 'slack' ? '<span class="tm">סלאק</span>' : a.source === 'schedule' ? '<span class="tm">⏰</span>' : ''}<span class="tm">${fmtWhen(a.updatedAt)}</span></button>`).join('');
 }
 function renderPersona(id) {
   const p = personaOf(id); if (!p) return renderHome();
   if (S.personaView !== id || !S.pdraft) S.pdraft = { model: p.model, effort: p.effort || '', perm: p.permissionMode || 'auto', chrome: !!p.chrome, deliver: { email: '', slack: '' } };
   S.view = 'persona'; S.current = null; S.personaView = id;
-  const firstLine = String(p.role || '').split('\n').find(l => l.trim()) || '';
+  const firstLine = (String(p.role || '').split('\n').find(l => l.trim()) || '').replace(/^אתה\s+/, '');
   $('#main').innerHTML = `<div class="topbar"><button class="icon-btn menu-toggle" id="menuT">${ICON.menu}</button><div class="title"></div>
-      <button class="chip" id="pReveal" title="תיקיית העבודה והזיכרון של הסוכן">${ICON.folder.replace('<svg', '<svg width="13" height="13"')} תיקייה</button>
+      <button class="chip" id="pReveal" title="תיקיית העבודה והזיכרון של הבוט">${ICON.folder.replace('<svg', '<svg width="13" height="13"')} תיקייה</button>
       <button class="chip" data-teach="${p.id}">🎓 למד אותי תהליך</button>
       <button class="chip" id="pSched">${ICON.clock} שגרה חדשה</button>
       <button class="chip" id="pEdit">עריכת תפקיד</button></div>
@@ -796,7 +795,7 @@ function renderPersona(id) {
   updatePersonaLive();
   api(`/api/personas/${p.id}/files`).then(r => {
     const el = $('#pFiles'); if (!el || S.personaView !== p.id) return;
-    el.innerHTML = `<div class="section-t">📦 תוצרים — הקבצים בתיקייה של ${esc(p.name)}</div>` + (r.files.length ? `<div class="files">${r.files.slice(0, 20).map(f => `<button data-file="${esc(f.path)}" title="${esc(f.path)}"><span>${/\.(png|jpe?g|gif|webp)$/i.test(f.rel) ? '🖼' : /\.(pdf|docx?|pptx?|xlsx?|csv)$/i.test(f.rel) ? '📄' : /\.(md|txt)$/i.test(f.rel) ? '📝' : '📁'}</span><span class="fn">${esc(f.rel)}</span><span class="tm">${fmtWhen(f.mtime)}</span></button>`).join('')}</div>` : '<div class="hint-line">עוד אין קבצים. דוחות, קוד ומסמכים שהסוכן ייצור יופיעו כאן.</div>');
+    el.innerHTML = `<div class="section-t">📦 תוצרים — הקבצים בתיקייה של ${esc(p.name)}</div>` + (r.files.length ? `<div class="files">${r.files.slice(0, 20).map(f => `<button data-file="${esc(f.path)}" title="${esc(f.path)}"><span>${/\.(png|jpe?g|gif|webp)$/i.test(f.rel) ? '🖼' : /\.(pdf|docx?|pptx?|xlsx?|csv)$/i.test(f.rel) ? '📄' : /\.(md|txt)$/i.test(f.rel) ? '📝' : '📁'}</span><span class="fn">${esc(f.rel)}</span><span class="tm">${fmtWhen(f.mtime)}</span></button>`).join('')}</div>` : '<div class="hint-line">עוד אין קבצים. דוחות, קוד ומסמכים שהבוט ייצור יופיעו כאן.</div>');
   }).catch(() => {});
   wireComposer(); wireTop(); renderList();
   $('#pEdit').addEventListener('click', () => openPersonaEditor(p));
@@ -816,7 +815,7 @@ function replyHTML(t) {
     : t.result ? (isLongText(t.result) ? `<div class="art" style="margin:4px 0"><div class="ah"><div class="ai">📄</div><div class="at"><b dir="auto">${esc(plainOf((t.result.match(/^#{1,3}\s*(.+)$/m) || [])[1] || t.result.slice(0, 60)))}</b><span>דוח · ${plainOf(t.result).split(' ').length} מילים</span></div><button class="primary" style="padding:6px 14px;font-size:13px" data-open="${t.id}">פתח</button></div></div>` : `<div class="md">${md(t.result.length > 1400 ? t.result.slice(0, 1400) + '…' : t.result)}</div>`)
     : t.status === 'error' ? '<div class="st-label blocked">נתקל בשגיאה</div>' : '';
   const handoff = t.parentId && from ? `<div class="handoff">${personaAvatar(from, 22)}<b dir="auto">${esc(from.name)}</b><span class="arr">←</span>${p ? personaAvatar(p, 22) : ''}<b dir="auto">${esc(p ? p.name : 'בוט')}</b><span class="ht" dir="auto">${esc((t.channelText || t.title).replace(/^↪\s*/, '').slice(0, 400))}</span></div>` : '';
-  return `${handoff}<div class="post ${t.parentId ? 'sub' : ''}"><div class="who">${p ? personaAvatar(p, 36) : avatarHTML(null, st, 36)}</div><div class="body"><div class="nm" dir="auto">${p ? esc(p.name) : 'סוכן'}${from ? `<span class="tm">משימה מ${esc(from.name)}</span>` : ''}<span class="tm">${fmtWhen(t.updatedAt)}</span></div>
+  return `${handoff}<div class="post ${t.parentId ? 'sub' : ''}"><div class="who">${p ? personaAvatar(p, 36) : avatarHTML(null, st, 36)}</div><div class="body"><div class="nm" dir="auto">${p ? esc(p.name) : 'בוט'}${from ? `<span class="tm">משימה מ${esc(from.name)}</span>` : ''}<span class="tm">${fmtWhen(t.updatedAt)}</span></div>
     <div class="reply">${body}${pend}<button class="more" data-open="${t.id}">${t.turns > 1 ? `שרשור · ${t.turns} הודעות` : 'פתח שרשור'} ›</button></div></div></div>`;
 }
 function channelFeedHTML(ch) {
@@ -945,11 +944,11 @@ function openChannelEditor(ch) {
 
 /* ---------------- Teach a Workflow ---------------- */
 function openTeach(personaId) {
-  if (!$('#teachModal')) document.body.insertAdjacentHTML('beforeend', `<div class="modal-bg" id="teachModal"><form class="modal" id="teachForm" autocomplete="off" style="width:min(560px,100%)"><header><h2>🎓 למד סוכן תהליך בהדגמה</h2><button type="button" class="icon-btn" data-close>✕</button></header><div class="body" id="teachBody"></div><footer><span class="sp"></span><button type="button" class="ghost" data-close>ביטול</button><button type="submit" class="primary">התחל לימוד</button></footer></form></div>`);
+  if (!$('#teachModal')) document.body.insertAdjacentHTML('beforeend', `<div class="modal-bg" id="teachModal"><form class="modal" id="teachForm" autocomplete="off" style="width:min(560px,100%)"><header><h2>🎓 למד בוט תהליך בהדגמה</h2><button type="button" class="icon-btn" data-close>✕</button></header><div class="body" id="teachBody"></div><footer><span class="sp"></span><button type="button" class="ghost" data-close>ביטול</button><button type="submit" class="primary">התחל לימוד</button></footer></form></div>`);
   const m = $('#teachModal');
-  $('#teachBody').innerHTML = `<div class="hint-line" style="text-align:start;margin:0 0 12px">במקום לכתוב הוראות ארוכות — תבצע את המשימה פעם אחת בכרום, והסוכן יצפה, יבין את הצעדים וישמור אותם כמיומנות (ואם תרצה — כשגרה קבועה).</div>
+  $('#teachBody').innerHTML = `<div class="hint-line" style="text-align:start;margin:0 0 12px">במקום לכתוב הוראות ארוכות — תבצע את המשימה פעם אחת בכרום, והבוט יצפה, יבין את הצעדים וישמור אותם כמיומנות (ואם תרצה — כשגרה קבועה).</div>
     <div class="form-grid" style="grid-template-columns:1fr">
-      <div class="field"><label>איזה סוכן לומד</label><select class="inp" id="tPersona">${S.personas.map(p => `<option value="${p.id}" ${p.id === personaId ? 'selected' : ''}>${esc(pname(p))}</option>`).join('')}<option value="" ${!personaId ? 'selected' : ''}>🤖 סוכן כללי</option></select></div>
+      <div class="field"><label>איזה בוט לומד</label><select class="inp" id="tPersona">${S.personas.map(p => `<option value="${p.id}" ${p.id === personaId ? 'selected' : ''}>${esc(pname(p))}</option>`).join('')}<option value="" ${!personaId ? 'selected' : ''}>🤖 בוט כללי</option></select></div>
       <div class="field"><label>מה התהליך?</label><input class="inp" id="tGoal" dir="auto" placeholder="למשל: הוצאת דוח ביצועים שבועי מ-Google Ads"></div>
       <div class="field"><label>מאיפה מתחילים (כתובת, לא חובה)</label><input class="inp ltr" id="tUrl" placeholder="https://ads.google.com"></div>
     </div>`;
@@ -957,7 +956,7 @@ function openTeach(personaId) {
   m.onclick = e => { if (e.target === m || e.target.closest('[data-close]')) m.classList.remove('open'); };
   $('#teachForm').onsubmit = async e => {
     e.preventDefault();
-    try { const { agent } = await api('/api/teach', { method: 'POST', body: { personaId: $('#tPersona').value || null, goal: $('#tGoal').value.trim(), url: $('#tUrl').value.trim() } }); m.classList.remove('open'); upsertSummary(agent); openAgent(agent.id, agent); toast('הסוכן פותח טאב בכרום — בעוד רגע תעבור אליו ותתחיל'); }
+    try { const { agent } = await api('/api/teach', { method: 'POST', body: { personaId: $('#tPersona').value || null, goal: $('#tGoal').value.trim(), url: $('#tUrl').value.trim() } }); m.classList.remove('open'); upsertSummary(agent); openAgent(agent.id, agent); toast('הבוט פותח טאב בכרום — בעוד רגע תעבור אליו ותתחיל'); }
     catch (er) { toast(er.message); }
   };
 }
@@ -970,29 +969,34 @@ function renderSettingsPage(focus) {
   const mcp = (c.mcp || []).slice().sort((x, y) => (x.status !== 'connected') - (y.status !== 'connected') || x.name.localeCompare(y.name));
   $('#main').innerHTML = `<div class="topbar"><button class="icon-btn menu-toggle" id="menuT">${ICON.menu}</button></div><div class="scroll"><div class="page">
     <div class="page-head"><h2>⚙️ הגדרות</h2></div>
-    <div class="set-grid" style="margin-bottom:26px">
+    <div class="hint-line" style="text-align:start;margin:-6px 0 16px">רוב האנשים לא צריכים לשנות כאן כלום. הדברים החשובים למעלה, השאר תחת "מתקדמות".</div>
+    <div class="set-grid" style="margin-bottom:18px">
       <button class="set-card" data-set="approvals"><b>✋ אישורים והרשאות</b><span>אילו פעולות עוצרות לאישור שלך — שליחות, פקודות מסוכנות, שינוי קבצים</span></button>
+      <button class="set-card" data-set="learning"><b>🧠 למידה אוטומטית</b><span>${S.settings.learning !== false ? 'פעיל — הבוטים לומדים מתיקונים שלך, מעריכות בכרטיסי אישור ומכל משימה מורכבת שהצליחה (פלייבוקים)' : 'כבוי — לומדים רק מ‑👎 ומהסיכום השבועי'}</span></button>
+      <button class="set-card" data-set="proactive"><b>💡 הצעות יזומות</b><span>${S.settings.proactive?.enabled ? `פעיל — כל בוקר (א׳–ה׳) ב‑${S.settings.proactive.time} הצוות סורק מיילים, יומן וסלאק ומציע מה לקחת ממך` : 'כבוי — לחץ להפעלה'}</span></button>
+      <button class="set-card" data-set="stasks"><b>📋 משימות מסלאק</b><span>${(S.stasks?.conf || {}).enabled === false ? 'כבוי — לחץ להפעלה' : `פעיל — הצ׳ק ליסט של Claude מסלאק מופיע בבית${(S.stasks?.conf || {}).notify !== false ? ', ותשובות הבוטים נשלחות אליך לסלאק' : ''}`}</span></button>
+      <button class="set-card" data-set="guide"><b>📖 המדריך למתחילים</b><span>להציג שוב את ההסבר הקצר ואת בדיקת החיבורים</span></button>
+    </div>
+    <details class="adv-sec"><summary>⚙️ הגדרות מתקדמות — מודלים, עומס, סלאק, כספת ועוד</summary><div class="set-grid" style="margin:12px 0 8px">
+      <button class="set-card" data-set="smart"><b>🎚️ מודל לפי משימה</b><span>${S.settings.smartModel !== false ? 'פעיל — משימה פשוטה רצה על Sonnet (מהיר וחסכוני), מורכבת על Opus' : 'כבוי — כל בוט רץ תמיד על המודל שלו'}</span></button>
+      <button class="set-card" data-set="watchdog"><b>⏱ שומר</b><span>${S.settings.watchdog ? `עוצר בוט שנתקע בלולאה או עובד מעל ${S.settings.watchdog} דק׳, ומבקש ממנו לסכם עם מה שיש` : 'כבוי — בוטים רצים כמה שצריך'}</span></button>
+      <button class="set-card" data-set="reflect"><b>🪞 סיכום שבועי</b><span>${S.settings.reflect?.enabled !== false ? `פעיל — ביום ${['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'][S.settings.reflect?.day ?? 4]} ב‑${S.settings.reflect?.time || '16:00'} כל בוט לומד מהשבוע ומסדר את הזיכרון שלו` : 'כבוי'}</span></button>
       <button class="set-card" data-set="vault"><b>🔐 כספת</b><span>${S.vault.length} פריטים · מפתחות וסיסמאות מוצפנים ב‑Keychain</span></button>
       <button class="set-card" data-set="skills"><b>💡 מיומנויות</b><span>${(c.skills || []).length} מיומנויות · כולל מה שלימדת את הסוכנים</span></button>
       <button class="set-card" data-set="slack"><b>💬 סלאק</b><span>${st === 'connected' ? 'מחובר — אפשר להפעיל סוכנים מסלאק' : 'לא מחובר — הפעלת סוכנים מסלאק'}</span></button>
       <button class="set-card" data-set="awake"><b>☕ להשאיר את המק ער</b><span>${{ off: 'כבוי — המק עלול להירדם ולפספס שגרות', routines: 'לקראת שגרות ובזמן האזנה לאירועים (בחשמל)', always: 'תמיד, כל עוד האפליקציה פתוחה' }[S.settings.keepAwake || 'routines']}</span></button>
-      <button class="set-card" data-set="proactive"><b>💡 הצעות יזומות</b><span>${S.settings.proactive?.enabled ? `פעיל — כל בוקר (א׳–ה׳) ב‑${S.settings.proactive.time} הצוות סורק מיילים, יומן וסלאק ומציע מה לקחת ממך` : 'כבוי — לחץ להפעלה'}</span></button>
-      <button class="set-card" data-set="stasks"><b>📋 משימות מסלאק</b><span>${(S.stasks?.conf || {}).enabled === false ? 'כבוי — לחץ להפעלה' : `פעיל — הצ׳ק ליסט של Claude מסלאק מופיע בבית${(S.stasks?.conf || {}).notify !== false ? ', ותשובות הבוטים נשלחות אליך לסלאק' : ''}`}</span></button>
       <button class="set-card" data-set="parallel"><b>🧠 עומס על המחשב</b><span>עד ${S.settings.maxParallel || 3} בוטים עובדים במקביל, השאר ממתינים בתור${S.settings.memPressure >= 2 ? ' · ⚠️ הזיכרון לחוץ עכשיו — רצים פחות' : ' · יורד אוטומטית כשהזיכרון לחוץ'}</span></button>
-      <button class="set-card" data-set="smart"><b>🎚️ מודל לפי משימה</b><span>${S.settings.smartModel !== false ? 'פעיל — משימה פשוטה רצה על Sonnet (מהיר וחסכוני), מורכבת על Opus' : 'כבוי — כל בוט רץ תמיד על המודל שלו'}</span></button>
-      <button class="set-card" data-set="learning"><b>🧠 למידה אוטומטית</b><span>${S.settings.learning !== false ? 'פעיל — הבוטים לומדים מתיקונים שלך, מעריכות בכרטיסי אישור ומכל משימה מורכבת שהצליחה (פלייבוקים)' : 'כבוי — לומדים רק מ‑👎 ומהסיכום השבועי'}</span></button>
-      <button class="set-card" data-set="watchdog"><b>⏱ שומר</b><span>${S.settings.watchdog ? `עוצר בוט שנתקע בלולאה או עובד מעל ${S.settings.watchdog} דק׳, ומבקש ממנו לסכם עם מה שיש` : 'כבוי — בוטים רצים כמה שצריך'}</span></button>
-      <button class="set-card" data-set="reflect"><b>🪞 סיכום שבועי</b><span>${S.settings.reflect?.enabled !== false ? `פעיל — ביום ${['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'][S.settings.reflect?.day ?? 4]} ב‑${S.settings.reflect?.time || '16:00'} כל בוט לומד מהשבוע ומסדר את הזיכרון שלו` : 'כבוי'}</span></button>
       <button class="set-card" data-set="resume"><b>↻ המשך אוטומטי</b><span>${S.settings.autoResume !== false ? 'פעיל — משימה שנקטעה (סגירה, עדכון, קריסה) ממשיכה לבד בהפעלה הבאה' : 'כבוי — משימה שנקטעה נשארת עצורה'}</span></button>
       ${S.settings.isApp ? `<button class="set-card" data-set="login"><b>⏻ הפעלה עם המחשב</b><span>${S.settings.launchAtLogin ? 'פעיל' : 'כבוי'} — כדי שהשגרות ירוצו גם אחרי הפעלה מחדש</span></button>` : ''}
-    </div>
-    <div class="sec-h" id="connectSec"><b>🔌 חיבורים (Connect apps)</b><span>${mcp.filter(x => x.status === 'connected').length} מחוברים מתוך ${mcp.length}</span><span style="flex:1"></span><button class="mini" data-set="refresh">רענון</button><a class="mini" href="https://claude.ai/settings/connectors" target="_blank" style="text-decoration:none">+ חבר אפליקציה ב‑claude.ai</a></div>
+    </div></details>
+    <div class="sec-h" id="connectSec"><b>🔌 חיבורים</b><span>${mcp.filter(x => x.status === 'connected').length} מחוברים מתוך ${mcp.length}</span><span style="flex:1"></span><button class="mini" data-set="refresh">רענון</button><a class="mini" href="https://claude.ai/settings/connectors" target="_blank" style="text-decoration:none">+ חבר אפליקציה ב‑claude.ai</a></div>
     <div class="hint-line" style="text-align:start;margin:0 0 10px">החיבורים מגיעים מחשבון ה‑Claude שלך וזמינים לכל הסוכנים. חיבור חדש מוסיפים ב‑claude.ai, ואז לוחצים רענון.</div>
-    <div class="files">
+    ${keyConnHTML()}
+    <details class="adv-sec"><summary>כל החיבורים (${mcp.length})</summary><div class="files" style="margin-top:10px">
       <div class="cap"><div class="n">🌐 Claude in Chrome</div><span class="pill connected">מותקן בכרום</span></div>
       <div class="cap"><div class="n">💬 Slack bot (Agent Hub)</div><span class="pill ${st === 'connected' ? 'connected' : 'pending'}">${st === 'connected' ? 'מחובר' : 'לא מחובר'}</span></div>
       ${mcp.map(x => `<div class="cap"><div class="n">${esc(x.name.replace(/^claude\.ai /, ''))}</div>${x.status === 'needs-auth' ? '<a class="use" href="https://claude.ai/settings/connectors" target="_blank" style="text-decoration:none">התחבר</a>' : ''}<span class="pill ${esc(x.status)}" style="margin-inline-start:${x.status === 'needs-auth' ? '8px' : 'auto'}">${lbl[x.status] || esc(x.status)}</span></div>`).join('')}
-    </div></div></div>`;
+    </div></details></div></div>`;
   wireTop(); renderList(); history.replaceState(null, '', '#settings');
   $('#main').querySelectorAll('[data-set]').forEach(b => b.addEventListener('click', async () => {
     const k = b.dataset.set;
@@ -1005,6 +1009,7 @@ function renderSettingsPage(focus) {
     if (k === 'proactive') { const cur = S.settings.proactive || {}; let time = cur.time; if (!cur.enabled) { time = prompt('באיזו שעה לסרוק כל בוקר? (HH:MM)', cur.time || '08:10'); if (time === null) return; } try { const r = await api('/api/settings', { method: 'POST', body: { proactive: { enabled: !cur.enabled, time: (time || '').trim() } } }); S.settings = r.settings; renderSettingsPage(); } catch (er) { toast(er.message); } }
     if (k === 'stasks') { const c = S.stasks?.conf || {}; const opt = c.enabled === false ? { enabled: true, notify: true } : c.notify !== false ? { notify: false } : { enabled: false }; try { const r = await api('/api/settings', { method: 'POST', body: { slackTasks: opt } }); S.settings = r.settings; S.stasks = { ...S.stasks, conf: { ...c, ...opt } }; renderSettingsPage(); toast(opt.enabled === false ? 'משימות מסלאק כבויות' : opt.notify === false ? 'המשימות מופיעות בבית, בלי הודעה לסלאק' : 'פעיל + הודעה לסלאק כשבוט מסיים'); } catch (er) { toast(er.message); } }
     if (k === 'learning') { try { const r = await api('/api/settings', { method: 'POST', body: { learning: S.settings.learning === false } }); S.settings = r.settings; renderSettingsPage(); } catch (er) { toast(er.message); } }
+    if (k === 'guide') return openOnboarding(0);
     if (k === 'smart') { try { const r = await api('/api/settings', { method: 'POST', body: { smartModel: S.settings.smartModel === false } }); S.settings = r.settings; renderSettingsPage(); } catch (er) { toast(er.message); } }
     if (k === 'watchdog') { const order = [20, 30, 45, 0, 10], cur = S.settings.watchdog ?? 20, next = order[(order.indexOf(cur) + 1) % order.length]; try { const r = await api('/api/settings', { method: 'POST', body: { watchdog: next } }); S.settings = r.settings; renderSettingsPage(); } catch (er) { toast(er.message); } }
     if (k === 'reflect') { try { const r = await api('/api/settings', { method: 'POST', body: { reflect: { enabled: S.settings.reflect?.enabled === false } } }); S.settings = r.settings; renderSettingsPage(); } catch (er) { toast(er.message); } }
@@ -1120,14 +1125,14 @@ async function renderArtifacts() {
   try {
     const r = await api('/api/artifacts');
     const icon = f => /\.(png|jpe?g|gif|webp|svg)$/i.test(f) ? '🖼' : /\.(pdf|docx?|pptx?)$/i.test(f) ? '📄' : /\.(csv|xlsx?)$/i.test(f) ? '📊' : /\.(md|txt)$/i.test(f) ? '📝' : /\.(html?)$/i.test(f) ? '🌐' : '🧩';
-    const html = r.groups.filter(g => g.files.length).map(g => { const p = personaOf(g.personaId); return `<div class="dash-sec" style="margin-bottom:18px"><div class="sec-h">${p ? personaAvatar(p, 26) : '🤖'}<b dir="auto">${p ? esc(p.name) : 'משימות בלי סוכן'}</b><span>${g.files.length} קבצים</span></div><div class="files">${g.files.map(f => `<button data-file="${esc(f.path)}" title="${esc(f.path)}"><span>${icon(f.rel)}</span><span class="fn">${esc(f.rel)}</span><span class="tm">${fmtWhen(f.mtime)}</span></button>`).join('')}</div></div>`; }).join('');
+    const html = r.groups.filter(g => g.files.length).map(g => { const p = personaOf(g.personaId); return `<div class="dash-sec" style="margin-bottom:18px"><div class="sec-h">${p ? personaAvatar(p, 26) : '🤖'}<b dir="auto">${p ? esc(p.name) : 'משימות בלי בוט'}</b><span>${g.files.length} קבצים</span></div><div class="files">${g.files.map(f => `<button data-file="${esc(f.path)}" title="${esc(f.path)}"><span>${icon(f.rel)}</span><span class="fn">${esc(f.rel)}</span><span class="tm">${fmtWhen(f.mtime)}</span></button>`).join('')}</div></div>`; }).join('');
     if (S.view === 'artifacts') $('#artBody').innerHTML = html || '<div class="empty">עוד אין תוצרים. דוחות, קוד ומסמכים שהסוכנים ייצרו — או ש"תשמור כקובץ" מכרטיס דוח — יופיעו כאן.</div>';
   } catch (e) { toast(e.message); }
 }
 function renderGeneral() {
   S.view = 'general'; S.current = null; S.personaView = null; S.channelView = null;
   const tasks = S.agents.filter(a => !a.personaId && !a.channelId);
-  $('#main').innerHTML = `<div class="topbar"><button class="icon-btn menu-toggle" id="menuT">${ICON.menu}</button></div><div class="scroll"><div class="page"><div class="page-head"><h2>🤖 משימות בלי סוכן</h2><button class="primary" id="genNew">+ משימה חדשה</button></div>
+  $('#main').innerHTML = `<div class="topbar"><button class="icon-btn menu-toggle" id="menuT">${ICON.menu}</button></div><div class="scroll"><div class="page"><div class="page-head"><h2>🤖 משימות בלי בוט</h2><button class="primary" id="genNew">+ משימה חדשה</button></div>
     <div class="task-list" style="max-width:none">${tasks.map(a => `<button class="trow" data-open="${a.id}"><span class="dot ${a.status}"></span><span class="tt" dir="auto">${esc(a.title)}</span><span class="tm">${fmtWhen(a.updatedAt)}</span></button>`).join('') || '<div class="hint-line">אין</div>'}</div></div></div>`;
   wireTop(); renderList(); history.replaceState(null, '', '#general');
   $('#genNew').addEventListener('click', () => { S.draft.persona = 'none'; renderHome(); });
@@ -1158,8 +1163,8 @@ function renderVault() {
     body.querySelectorAll('[data-cat]').forEach(el => el.addEventListener('click', async () => { try { const r = await api('/api/settings', { method: 'POST', body: { approvalCats: { [el.dataset.cat]: !cats[el.dataset.cat] } } }); S.settings = r.settings; renderVault(); } catch (e) { toast(e.message); } }));
     return;
   }
-  const scopeTxt = v => v.scope === 'all' ? 'כל הסוכנים' : (v.scope || []).map(id => personaOf(id)?.name).filter(Boolean).join(', ') || 'אף סוכן';
-  body.innerHTML = `<div class="hint-line" style="text-align:start;margin:4px 0 10px">פרטי התחברות, מפתחות API ומזהי חשבונות. הערכים מוצפנים במחשב (Keychain), לא מוצגים בשיחות, וסוכן מקבל רק פריטים שהרשית לו — דרך הכלי vault_get.</div>
+  const scopeTxt = v => v.scope === 'all' ? 'כל הסוכנים' : (v.scope || []).map(id => personaOf(id)?.name).filter(Boolean).join(', ') || 'אף בוט';
+  body.innerHTML = `<div class="hint-line" style="text-align:start;margin:4px 0 10px">פרטי התחברות, מפתחות API ומזהי חשבונות. הערכים מוצפנים במחשב (Keychain), לא מוצגים בשיחות, ובוט מקבל רק פריטים שהרשית לו — דרך הכלי vault_get.</div>
     ${S.vault.length ? S.vault.map(v => `<div class="vrow"><span>🔑</span><div style="min-width:0"><div class="n">${esc(v.name)}</div><div class="d">${esc(v.note || '')}${v.note ? ' · ' : ''}${esc(scopeTxt(v))}${v.lastUsedAt ? ' · שימוש אחרון ' + fmtWhen(v.lastUsedAt) : ''}</div></div><span class="sp"></span><button class="mini" data-vdel="${v.id}">מחיקה</button></div>`).join('') : '<div class="empty" style="padding:16px">הכספת ריקה</div>'}
     <div class="section-t" style="margin-top:18px">הוספת פריט</div>
     <div class="form-grid" style="grid-template-columns:1fr 1fr">
@@ -1175,13 +1180,13 @@ function renderVault() {
   });
   body.querySelectorAll('[data-vdel]').forEach(b => b.addEventListener('click', async () => { if (confirm('למחוק את הפריט מהכספת?')) try { await api('/api/vault/' + b.dataset.vdel, { method: 'DELETE' }); } catch (e) { toast(e.message); } }));
 }
-$('#vaultBtn').addEventListener('click', () => { $('#vaultModal').classList.add('open'); renderVault(); });
+$('#vaultBtn')?.addEventListener('click', () => { $('#vaultModal').classList.add('open'); renderVault(); });
 $('#vaultTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; vaultTab = b.dataset.t; $('#vaultTabs').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); renderVault(); });
 $('#vaultModal').addEventListener('click', e => { if (e.target.id === 'vaultModal' || e.target.closest('[data-close]')) $('#vaultModal').classList.remove('open'); });
 
 const EMOJIS = ['🤖', '👨‍💻', '📈', '📣', '🗂️', '📊', '✍️', '🎨', '🔍', '💼', '🧪', '🛠️', '📞', '💬', '🧾', '🚀', '🎯', '🧠'];
 const PERSONA_TEMPLATES = [
-  { emoji: '🧭', name: 'ראש מטה', handle: 'chief', model: 'claude-opus-5-5', chrome: true, addDirs: '~/.claude/projects', role: 'אתה ראש המטה שלי. אתה מקבל בקשות רחבות, מפרק אותן למשימות ומעביר כל חלק לסוכן המתאים בצוות (delegate), אוסף את התוצאות ומחזיר לי תשובה אחת מסודרת. אתה גם מכיר אותי — ומציע סוכנים חדשים לצוות (propose_agent).\n\nמקורות הידע עליי (קריאה בלבד):\n1. הזיכרון של אפליקציית Claude (claude.ai) — בכרום, בהגדרות ← Capabilities ← Memory. לעולם לא לערוך, למחוק או לכבות זיכרון.\n2. הזיכרונות של Claude Code — ~/.claude/projects/*/memory/*.md\n3. USER_PROFILE.md בתיקייה שלך — סיכום שאתה מתחזק.\n\n- לפני שאתה מעביר, בדוק מי בצוות (list_agents)\n- מערב אותי רק כשצריך החלטה אנושית (ask_human)\n- בכל בוקר: תדריך קצר (hub_activity)' },
+  { emoji: '🧭', name: 'ראש מטה', handle: 'chief', model: 'claude-opus-5-5', chrome: true, addDirs: '~/.claude/projects', role: 'אתה ראש המטה שלי. אתה מקבל בקשות רחבות, מפרק אותן למשימות ומעביר כל חלק לבוט המתאים בצוות (delegate), אוסף את התוצאות ומחזיר לי תשובה אחת מסודרת. אתה גם מכיר אותי — ומציע סוכנים חדשים לצוות (propose_agent).\n\nמקורות הידע עליי (קריאה בלבד):\n1. הזיכרון של אפליקציית Claude (claude.ai) — בכרום, בהגדרות ← Capabilities ← Memory. לעולם לא לערוך, למחוק או לכבות זיכרון.\n2. הזיכרונות של Claude Code — ~/.claude/projects/*/memory/*.md\n3. USER_PROFILE.md בתיקייה שלך — סיכום שאתה מתחזק.\n\n- לפני שאתה מעביר, בדוק מי בצוות (list_agents)\n- מערב אותי רק כשצריך החלטה אנושית (ask_human)\n- בכל בוקר: תדריך קצר (hub_activity)' },
   { emoji: '👨‍💻', name: 'מתכנת', handle: 'dev', model: 'claude-opus-5-5', role: 'אתה מפתח תוכנה בכיר. כל משימה של קוד עוברת אליך: פיתוח פיצ׳רים, תיקון באגים, סקריפטים, אוטומציות ו‑code review.\n\nאיך אתה עובד:\n- קורא את הקוד הקיים ומבין את המוסכמות לפני שמשנה\n- עושה שינויים ממוקדים, ומריץ טסטים או בדיקה לפני שמסיים\n- לא דוחף ל‑git, לא מוחק ולא מפרסם כלום בלי בקשה מפורשת\n- בסוף: מה שינית, איך בדקת, ומה נשאר פתוח' },
   { emoji: '📈', name: 'מנהל קמפיינים — חשבון', handle: 'ads-account', model: 'claude-sonnet-5-5', role: 'אתה מנהל הקמפיינים של החשבון [שם החשבון / מזהה]. אתה אחראי על הביצועים של החשבון הזה בלבד.\n\nתחומי אחריות:\n- מעקב אחרי תקציב, CPA, ROAS ו‑CTR\n- זיהוי חריגות והמלצות אופטימיזציה\n- דוחות ביצועים עם מספרים והשוואה לתקופה קודמת\n\nכללים: לא משנה תקציבים ולא מפעיל או עוצר קמפיינים בלי אישור מפורש — ממליץ ומחכה.' },
   { emoji: '📣', name: 'מנהל קמפיינים — פלטפורמה', handle: 'ads-platform', model: 'claude-sonnet-5-5', role: 'אתה מנהל הקמפיינים בפלטפורמת [Meta / Google / TikTok]. אתה מכיר לעומק את הפלטפורמה, הקהלים, הפורמטים והקריאייטיבים שלה.\n\nתחומי אחריות:\n- בניית קמפיינים, קהלים ו‑A/B טסטים\n- ניתוח ביצועי מודעות וקריאייטיבים\n- המלצות לפי ה‑best practices העדכניים של הפלטפורמה\n\nכללים: לא מפרסם ולא משנה הגדרות בלי אישור מפורש.' },
@@ -1195,26 +1200,28 @@ function openPersonaEditor(p, preset) {
   pEditing = p || null;
   const src = p || preset || {};
   pe = { emoji: src.emoji || '🤖', name: src.name || '', handle: src.handle || '', role: src.role || '', model: src.model || 'claude-opus-5-5', effort: src.effort || '', permissionMode: src.permissionMode || 'auto', cwd: src.cwd || '', chrome: !!src.chrome, addDirs: (src.addDirs || []).join(', ') };
-  $('#personaTitle').textContent = p ? 'עריכת סוכן' : 'סוכן חדש';
+  $('#personaTitle').textContent = p ? 'עריכת בוט' : 'בוט חדש';
   $('#personaDel').style.display = p ? '' : 'none';
   renderPersonaForm();
   $('#personaModal').classList.add('open');
   setTimeout(() => $('#peName')?.focus(), 30);
 }
 function renderPersonaForm() {
-  $('#personaBody').innerHTML = `${pEditing ? '' : `<div class="section-t">התחל מתבנית</div><div class="tpl-row" style="margin-bottom:10px">${PERSONA_TEMPLATES.map((t, i) => `<button type="button" class="tpl" data-ptpl="${i}"><b>${t.emoji} ${esc(t.name)}</b><span>${esc(t.role.split('\n')[0].slice(0, 70))}…</span></button>`).join('')}</div>`}
+  $('#personaBody').innerHTML = `${pEditing ? '' : `<div class="section-t">בחר בוט מוכן — או כתוב בעצמך למטה</div><div class="tpl-row" style="margin-bottom:10px">${PERSONA_TEMPLATES.map((t, i) => `<button type="button" class="tpl" data-ptpl="${i}"><b>${t.emoji} ${esc(t.name)}</b><span>${esc(t.role.split('\n')[0].slice(0, 70))}…</span></button>`).join('')}</div>`}
   <div class="form-grid">
     <div class="field span3"><label>אייקון</label><div class="emoji-row">${EMOJIS.map(e => `<button type="button" data-emo="${e}" class="${e === pe.emoji ? 'on' : ''}">${e}</button>`).join('')}</div></div>
-    <div class="field" style="grid-column:span 2"><label>שם / תפקיד</label><input class="inp" id="peName" dir="auto" placeholder="למשל: מנהל קמפיינים — חשבון X" value="${esc(pe.name)}"></div>
-    <div class="field"><label>כינוי קצר (לסלאק)</label><input class="inp ltr" id="peHandle" placeholder="ads-x" value="${esc(pe.handle)}"></div>
-    <div class="field span3"><label>הגדרת התפקיד — מה הוא עושה, איך, ומה אסור לו</label><textarea class="inp" id="peRole" dir="auto" style="min-height:190px" placeholder="אתה אחראי על… תחומי האחריות שלך… כללים…">${esc(pe.role)}</textarea><small>ההגדרה הזו מתווספת לכל משימה של הסוכן, וגם משמשת לניתוב האוטומטי. לכל סוכן יש גם קובץ זיכרון משלו (AGENT_NOTES.md) שהוא מעדכן לאורך זמן.</small></div>
+    <div class="field span3"><label>איך קוראים לבוט?</label><input class="inp" id="peName" dir="auto" placeholder="למשל: עוזר אישי, כותב, מנהל קמפיינים" value="${esc(pe.name)}"></div>
+    <div class="field span3"><label>מה הוא עושה בשבילך? (במילים פשוטות)</label><textarea class="inp" id="peRole" dir="auto" style="min-height:150px" placeholder="למשל: אתה עוזר לי עם המיילים והיומן. כל בוקר תסכם לי מה חשוב, ותכין טיוטות תשובה — אבל אף פעם אל תשלח בלי לשאול אותי.">${esc(pe.role)}</textarea><small>כתוב כאילו אתה מסביר לעובד חדש. הבוט ילמד לבד עם הזמן מהתיקונים שלך.</small></div>
+    <div class="field span3"><div class="sw-row" id="peChrome"><span class="sw ${pe.chrome ? 'on' : ''}"></span><div><span>${ICON.globe.replace('<svg', '<svg width="14" height="14" style="vertical-align:-2px"')} יכול לגלוש באינטרנט בכרום שלך</span><small>לפתוח אתרים, לקרוא ולהשוות. שימושי לאתרים בלי חיבור ישיר.</small></div></div></div>
+    <details class="field span3 adv"><summary>⚙️ הגדרות מתקדמות (לא חובה)</summary><div class="form-grid" style="margin-top:10px">
+    <div class="field span3"><label>כינוי קצר (לסלאק ולפנייה עם @)</label><input class="inp ltr" id="peHandle" placeholder="ads-x" value="${esc(pe.handle)}"></div>
     <div class="field"><label>מודל</label><select class="inp" id="peModel">${S.models.map(m => `<option value="${m.id}" ${m.id === pe.model ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select></div>
     <div class="field"><label>הרשאות</label><select class="inp" id="pePerm">${S.perms.map(x => `<option value="${x.id}" ${x.id === pe.permissionMode ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select></div>
     <div class="field"><label>מאמץ</label><select class="inp" id="peEffort">${S.efforts.map(e => `<option value="${e}" ${e === pe.effort ? 'selected' : ''}>${EFFORT_LABEL[e]}</option>`).join('')}</select></div>
-    <div class="field span3"><label>תיקיית עבודה (לא חובה)</label><input class="inp ltr" id="peCwd" placeholder="~/Projects/my-app" value="${esc(pe.cwd)}"><small>ריק = תיקייה קבועה של הסוכן ב‑~/AgentHub. למתכנת — שים כאן את תיקיית הפרויקט.</small></div>
+    <div class="field span3"><label>תיקיית עבודה (לא חובה)</label><input class="inp ltr" id="peCwd" placeholder="~/Projects/my-app" value="${esc(pe.cwd)}"><small>ריק = תיקייה קבועה של הבוט ב‑~/AgentHub. למתכנת — שים כאן את תיקיית הפרויקט.</small></div>
     <div class="field span3"><label>📏 תשאל אותי קודם (כללים במילים שלך, לא חובה)</label><textarea class="inp" id="peAsk" dir="auto" style="min-height:70px" placeholder="כלל בכל שורה, למשל:\nלפני העלאת תקציב יומי מעל 500 ש״ח\nלפני השהיית קמפיין">${esc(pe.askFirst || '')}</textarea><small>פעולות של הבוט דרך חיבורים נבדקות מול הכללים ונעצרות לאישור כשהן מתאימות. מתווסף לכללים הכלליים (הגדרות → אישורים).</small></div>
-    <div class="field span3"><label>תיקיות נוספות שהסוכן יכול לקרוא (לא חובה)</label><input class="inp ltr" id="peDirs" placeholder="~/.claude/projects, ~/Documents/briefs" value="${esc(pe.addDirs)}"><small>למשל ~/.claude/projects — הזיכרונות של Claude Code במחשב.</small></div>
-    <div class="field span3"><div class="sw-row" id="peChrome"><span class="sw ${pe.chrome ? 'on' : ''}"></span><div><span>${ICON.globe.replace('<svg', '<svg width="14" height="14" style="vertical-align:-2px"')} גישה לכרום</span><small>הסוכן יכול לפתוח טאבים, לגלול, ללחוץ ולקרוא דפים בכרום שלך (דרך התוסף Claude in Chrome). שימושי למשל ל‑Ads Manager או לאתרים בלי API.</small></div></div></div>
+    <div class="field span3"><label>תיקיות נוספות שהבוט יכול לקרוא (לא חובה)</label><input class="inp ltr" id="peDirs" placeholder="~/.claude/projects, ~/Documents/briefs" value="${esc(pe.addDirs)}"><small>למשל ~/.claude/projects — הזיכרונות של Claude Code במחשב.</small></div>
+    </div></details>
   </div>`;
   $('#peChrome').addEventListener('click', () => { pe.chrome = !pe.chrome; $('#peChrome .sw').classList.toggle('on', pe.chrome); });
   $('#personaBody').querySelectorAll('[data-ptpl]').forEach(b => b.addEventListener('click', () => { collectPersona(); Object.assign(pe, PERSONA_TEMPLATES[+b.dataset.ptpl]); renderPersonaForm(); }));
@@ -1226,8 +1233,8 @@ function collectPersona() {
 }
 $('#personaForm').addEventListener('submit', async e => {
   e.preventDefault(); collectPersona();
-  if (!pe.name) return toast('תן לסוכן שם');
-  if (!pe.role) return toast('כתוב הגדרת תפקיד — זה מה שהופך אותו לסוכן');
+  if (!pe.name) return toast('תן לבוט שם');
+  if (!pe.role) return toast('כתוב הגדרת תפקיד — זה מה שהופך אותו לבוט');
   try {
     const r = pEditing ? await api('/api/personas/' + pEditing.id, { method: 'PATCH', body: pe }) : await api('/api/personas', { method: 'POST', body: pe });
     $('#personaModal').classList.remove('open');
@@ -1238,7 +1245,7 @@ $('#personaForm').addEventListener('submit', async e => {
   } catch (er) { toast(er.message); }
 });
 $('#personaDel').addEventListener('click', async () => {
-  if (!pEditing || !confirm(`למחוק את הסוכן "${pEditing.name}"? המשימות שלו וקובץ הזיכרון נשארים.`)) return;
+  if (!pEditing || !confirm(`למחוק את הבוט "${pEditing.name}"? המשימות שלו וקובץ הזיכרון נשארים.`)) return;
   try { await api('/api/personas/' + pEditing.id, { method: 'DELETE' }); $('#personaModal').classList.remove('open'); S.personas = S.personas.filter(x => x.id !== pEditing.id); renderHome(); } catch (er) { toast(er.message); }
 });
 $('#personaModal').addEventListener('click', e => { if (e.target.id === 'personaModal' || e.target.closest('[data-close]')) $('#personaModal').classList.remove('open'); });
@@ -1254,7 +1261,7 @@ function renderSlack() {
   $('#slackBody').innerHTML = `<div class="status-line">${line}</div>
     ${st.status === 'connected' ? `<div class="howto"><b>איך משתמשים</b><ul>
       <li>שלח לבוט הודעה פרטית, או תייג אותו בערוץ: <code>@${esc(st.bot || 'Agent Hub')} תכין דוח ביצועים שבועי</code></li>
-      <li>הבוט מעביר אוטומטית לסוכן המתאים. לבחירה ידנית התחל בכינוי שלו: <code>dev: תקן את הבאג בטופס</code></li>
+      <li>הבוט מעביר אוטומטית לבוט המתאים. לבחירה ידנית התחל בכינוי שלו: <code>dev: תקן את הבאג בטופס</code></li>
       <li>התשובה מגיעה בשרשור. כדי להמשיך את אותה משימה — ענה בשרשור. <code>עצור</code> עוצר, <code>סטטוס</code> מציג מה רץ, <code>עזרה</code> מציג את רשימת הסוכנים.</li>
     </ul></div>` : ''}
     <details class="setup" ${ready ? '' : 'open'}><summary>${ready ? 'הגדרות חיבור' : 'הגדרה חד‑פעמית (כ‑3 דקות)'}</summary>
@@ -1352,11 +1359,11 @@ function msgHTML(m, i, a) {
       : waitingNow ? '<div class="typing"><span class="st-label waiting">⏳ ממתין לך — ראה למטה</span></div>'
       : `<div class="typing"><i></i><i></i><i></i><span class="shimmer">${esc(doing)}…</span></div>`;
     const lastShot = m.blocks.filter(b => b.type === 'tool' && b.image).at(-1);
-    if (lastShot && !paneVisible(a)) tail += `<div class="live"><div class="cap">${ICON.globe.replace('<svg', '<svg width="13" height="13"')} מה הסוכן רואה עכשיו בכרום</div><img class="shot-link" src="${esc(lastShot.image)}" alt=""></div>`;
+    if (lastShot && !paneVisible(a)) tail += `<div class="live"><div class="cap">${ICON.globe.replace('<svg', '<svg width="13" height="13"')} מה הבוט רואה עכשיו בכרום</div><img class="shot-link" src="${esc(lastShot.image)}" alt=""></div>`;
   }
   const err = (m.error ? `<div class="errbox" dir="auto">${esc(m.error)}</div>` : '') + (m.wdog ? `<div class="wd-note" dir="auto">⏱ השומר עצר כאן: ${esc(m.wdog)}. הבוט מסכם עם מה שיש.</div>` : '');
   const hasAns = !!(answer || dash);
-  const foot = !running && (m.durationMs || m.blocks.length || m.delivery) ? `<div class="msg-foot"><span class="hv">${m.ts ? fmtClock(m.ts + (m.durationMs || 0)) : ''}</span>${m.durationMs ? `<span class="hv">${fmtDur(m.durationMs)}</span>` : ''}${m.numTurns ? `<span class="hv">${m.numTurns} צעדים</span>` : ''}<span class="hv" title="${m.level ? 'נבחר אוטומטית לפי קושי המשימה' : ''}">${esc(modelLabel(m.actualModel || m.model))}${m.level ? ' · ' + ({ simple: 'משימה פשוטה', normal: 'משימה רגילה', hard: 'משימה מורכבת' }[m.level] || '') : ''}</span>${hasAns ? `<button class="hv" data-copy="${i}">${ICON.copy}העתק</button>` + fbHTML(a.id, m) : ''}${ansText.length > 1300 ? `<button class="hv" data-artopen="${i}">פתח בחלונית</button>` : ''}${isLast && a.status === 'idle' && hasAns ? `<button class="hv" data-skill title="הפוך את מה שהסוכן עשה כאן למיומנות שכל הסוכנים יוכלו לחזור עליה">💡 שמור כמיומנות</button>` : ''}${deliveryHTML(m, i)}${(m.decisions || []).map(d => `<span class="dec ${d.kind === 'question' ? 'answer' : d.decision}">${d.kind === 'question' ? '💬 ענית: ' + esc(String(d.answer || '').slice(0, 40)) + (d.learned ? ` · 🧠 נשמר ${esc(d.learnedTo || '')}` : '') : (d.decision === 'allow' ? '✓ אישרת: ' : '✗ דחית: ') + esc(actionLabel(d.tool_name))}</span>`).join('')}</div>` : '';
+  const foot = !running && (m.durationMs || m.blocks.length || m.delivery) ? `<div class="msg-foot"><span class="hv">${m.ts ? fmtClock(m.ts + (m.durationMs || 0)) : ''}</span>${m.durationMs ? `<span class="hv">${fmtDur(m.durationMs)}</span>` : ''}${m.numTurns ? `<span class="hv">${m.numTurns} צעדים</span>` : ''}<span class="hv" title="${m.level ? 'נבחר אוטומטית לפי קושי המשימה' : ''}">${esc(modelLabel(m.actualModel || m.model))}${m.level ? ' · ' + ({ simple: 'משימה פשוטה', normal: 'משימה רגילה', hard: 'משימה מורכבת' }[m.level] || '') : ''}</span>${hasAns ? `<button class="hv" data-copy="${i}">${ICON.copy}העתק</button>` + fbHTML(a.id, m) : ''}${ansText.length > 1300 ? `<button class="hv" data-artopen="${i}">פתח בחלונית</button>` : ''}${isLast && a.status === 'idle' && hasAns ? `<button class="hv" data-skill title="הפוך את מה שהבוט עשה כאן למיומנות שכל הסוכנים יוכלו לחזור עליה">💡 שמור כמיומנות</button>` : ''}${deliveryHTML(m, i)}${(m.decisions || []).map(d => `<span class="dec ${d.kind === 'question' ? 'answer' : d.decision}">${d.kind === 'question' ? '💬 ענית: ' + esc(String(d.answer || '').slice(0, 40)) + (d.learned ? ` · 🧠 נשמר ${esc(d.learnedTo || '')}` : '') : (d.decision === 'allow' ? '✓ אישרת: ' : '✗ דחית: ') + esc(actionLabel(d.tool_name))}</span>`).join('')}</div>` : '';
   const p = personaOf(a.personaId);
   const av = `<div class="bot-av">${p ? personaAvatar(p, 28) : avatarHTML(null, running ? 'working' : 'idle', 28)}</div>`;
   const plan = planHTML(planOf(m), running);
@@ -1370,7 +1377,7 @@ function verbOf(n) {
   if (/^Web(Search|Fetch)$/.test(n)) return '🔎 מחפש ברשת'; if (/Gmail/.test(n)) return '📧 עובד ב‑Gmail'; if (/Slack/.test(n)) return '💬 עובד בסלאק';
   if (/Calendar/.test(n)) return '📅 בודק ביומן'; if (/Drive|Sheets|Docs/.test(n)) return '📁 עובד ב‑Drive'; if (/agent-hub__delegate/.test(n)) return '🤝 מעביר לעמית';
   if (/group_assign/.test(n)) return '🤝 מעביר משימה בקבוצה'; if (/group_post/.test(n)) return '📣 מעדכן את הקבוצה'; if (/ask_teammate/.test(n)) return '🤔 מתייעץ עם עמית'; if (/agent-hub__recall/.test(n)) return '🧠 נזכר בשיחות קודמות'; if (/follow_up/.test(n)) return '🔁 קובע לעצמו מעקב'; if (/task_plan/.test(n)) return '📋 בונה תוכנית'; if (/task_step/.test(n)) return '✔️ מתקדם בתוכנית';
-  if (/ask_human/.test(n)) return '❓ שואל אותך'; if (/teach_status/.test(n)) return '🎓 צופה בך'; if (n === 'ToolSearch') return '🧰 טוען כלים'; if (/^(Task|Agent)$/.test(n)) return '🤖 מפעיל תת‑סוכן';
+  if (/ask_human/.test(n)) return '❓ שואל אותך'; if (/teach_status/.test(n)) return '🎓 צופה בך'; if (n === 'ToolSearch') return '🧰 טוען כלים'; if (/^(Task|Agent)$/.test(n)) return '🤖 מפעיל תת‑בוט';
   if (/show_dashboard/.test(n)) return '📊 מכין דשבורד'; if (n === 'Skill') return '💡 משתמש במיומנות'; if (n.startsWith('mcp__')) return '🔌 עובד עם ' + n.split('__')[1].replace(/^claude_ai_/, '').replace(/_/g, ' ');
   return '⚙️ ' + n;
 }
@@ -1468,7 +1475,7 @@ function renderAgent() {
   const hp = personaOf(a.personaId), hsum = S.agents.find(x => x.id === a.id) || a;
   $('#main').innerHTML = `<div class="topbar hdr">
       <button class="icon-btn menu-toggle" id="menuT">${ICON.menu}</button>
-      <button class="hd-who" ${hp ? `data-gop="${hp.id}"` : ''}>${hp ? personaAvatar(hp, 32) : avatarHTML(null, stateOfTask(hsum), 32)}<span class="hd-txt"><span class="hd-name" dir="auto">${esc(hp ? hp.name : 'סוכן כללי')}${isChat(a) ? '' : `<span class="hd-task"> · ${esc(a.title.slice(0, 60))}</span>`}</span><span class="hd-status st-label ${stateOfTask(hsum)}" id="hdStatus" dir="auto">${esc(PRESENCE_LABEL[stateOfTask(hsum)] + (actText(hsum) ? ' · ' + actText(hsum) : ''))}</span></span></button>
+      <button class="hd-who" ${hp ? `data-gop="${hp.id}"` : ''}>${hp ? personaAvatar(hp, 32) : avatarHTML(null, stateOfTask(hsum), 32)}<span class="hd-txt"><span class="hd-name" dir="auto">${esc(hp ? hp.name : 'בוט כללי')}${isChat(a) ? '' : `<span class="hd-task"> · ${esc(a.title.slice(0, 60))}</span>`}</span><span class="hd-status st-label ${stateOfTask(hsum)}" id="hdStatus" dir="auto">${esc(PRESENCE_LABEL[stateOfTask(hsum)] + (actText(hsum) ? ' · ' + actText(hsum) : ''))}</span></span></button>
       <span style="flex:1"></span>
       ${isChat(a) ? `<button class="chip" data-profile="${hp.id}" title="תפקיד, שגרות, קבצים, נושא חדש">פרופיל</button>` : ''}
       ${a.source === 'slack' ? `<span class="chip">${ICON.slack} סלאק</span>` : ''}
@@ -1653,15 +1660,15 @@ function kidsHTML(a) {
   const kids = S.agents.filter(x => x.parentId === a.id);
   const parent = a.parentId && S.agents.find(x => x.id === a.parentId);
   if (!kids.length && !parent) return '';
-  return `<div class="thread" style="padding-top:0;padding-bottom:0"><div class="kids">${parent ? `<button class="chip" data-open="${parent.id}">↩ הועבר מ: ${esc(parent.title.slice(0, 40))}</button>` : ''}${kids.map(k => { const p = personaOf(k.personaId); return `<button class="chip" data-open="${k.id}"><span class="dot ${k.status}"></span>🤝 ${p ? esc(p.name) : 'סוכן'}: ${esc(k.title.replace(/^↪\s*/, '').slice(0, 36))}</button>`; }).join('')}</div></div>`;
+  return `<div class="thread" style="padding-top:0;padding-bottom:0"><div class="kids">${parent ? `<button class="chip" data-open="${parent.id}">↩ הועבר מ: ${esc(parent.title.slice(0, 40))}</button>` : ''}${kids.map(k => { const p = personaOf(k.personaId); return `<button class="chip" data-open="${k.id}"><span class="dot ${k.status}"></span>🤝 ${p ? esc(p.name) : 'בוט'}: ${esc(k.title.replace(/^↪\s*/, '').slice(0, 36))}</button>`; }).join('')}</div></div>`;
 }
 function agentExtraHTML(a) {
   const pend = S.pending.filter(p => p.agentId === a.id).map(pendingCardHTML).join('');
-  const tk = a.paused ? `<div class="takeover-bar">⏸ <span>הסוכן מושהה ואתה בשליטה בכרום. סיים את מה שצריך (למשל אימות דו‑שלבי) ואז החזר לו את המושכות.</span><span class="sp"></span><button class="approve" data-resume>החזר שליטה</button></div>` : '';
-  const teachBar = a.teach && a.status === 'running' ? `<div class="teach-bar"><h4>🎓 מצב לימוד — ${esc(personaOf(a.personaId)?.name || 'הסוכן')} צופה בך</h4>
-      <p>עבור לכרום ובצע את התהליך בטאב שהסוכן פתח (בקבוצת הטאבים שלו), צעד אחר צעד. אפשר לכתוב כאן הערות תוך כדי ("עכשיו אני מסנן לפי השבוע האחרון"). כשתסיים — לחץ "סיימתי".${a.teachNotes ? ` · ${a.teachNotes} הערות נשלחו` : ''}</p>
-      <div class="acts" style="display:flex;gap:8px;flex-wrap:wrap"><input class="inp" id="teachNote" dir="auto" placeholder="הערה לסוכן…" style="flex:1;min-width:200px"><button class="ghost" data-teachnote>שלח הערה</button><button class="ghost" data-focuschrome>🌐 עבור לכרום</button><button class="approve" data-teachdone ${a.teachDone ? 'disabled' : ''}>${a.teachDone ? 'מסכם…' : 'סיימתי ✓'}</button></div></div>` : '';
-  const queued = (a.queue || []).map(q => `<div class="msg user" style="opacity:.55"><div><div class="bubble" dir="auto">${esc(q.prompt.length > 600 ? q.prompt.slice(0, 600) + '…' : q.prompt)}</div><div class="meta">⏳ בתור — יישלח כשהסוכן יסיים את מה שהוא עושה</div></div></div>`).join('');
+  const tk = a.paused ? `<div class="takeover-bar">⏸ <span>הבוט מושהה ואתה בשליטה בכרום. סיים את מה שצריך (למשל אימות דו‑שלבי) ואז החזר לו את המושכות.</span><span class="sp"></span><button class="approve" data-resume>החזר שליטה</button></div>` : '';
+  const teachBar = a.teach && a.status === 'running' ? `<div class="teach-bar"><h4>🎓 מצב לימוד — ${esc(personaOf(a.personaId)?.name || 'הבוט')} צופה בך</h4>
+      <p>עבור לכרום ובצע את התהליך בטאב שהבוט פתח (בקבוצת הטאבים שלו), צעד אחר צעד. אפשר לכתוב כאן הערות תוך כדי ("עכשיו אני מסנן לפי השבוע האחרון"). כשתסיים — לחץ "סיימתי".${a.teachNotes ? ` · ${a.teachNotes} הערות נשלחו` : ''}</p>
+      <div class="acts" style="display:flex;gap:8px;flex-wrap:wrap"><input class="inp" id="teachNote" dir="auto" placeholder="הערה לבוט…" style="flex:1;min-width:200px"><button class="ghost" data-teachnote>שלח הערה</button><button class="ghost" data-focuschrome>🌐 עבור לכרום</button><button class="approve" data-teachdone ${a.teachDone ? 'disabled' : ''}>${a.teachDone ? 'מסכם…' : 'סיימתי ✓'}</button></div></div>` : '';
+  const queued = (a.queue || []).map(q => `<div class="msg user" style="opacity:.55"><div><div class="bubble" dir="auto">${esc(q.prompt.length > 600 ? q.prompt.slice(0, 600) + '…' : q.prompt)}</div><div class="meta">⏳ בתור — יישלח כשהבוט יסיים את מה שהוא עושה</div></div></div>`).join('');
   return teachBar + tk + pend + queued;
 }
 function renderAgentExtra() { const el = $('#agentExtra'); if (el && S.current) { if (document.activeElement?.closest?.('#agentExtra .pcard')) return; const was = nearBottom(); el.innerHTML = agentExtraHTML(S.current); stick(was); } }
@@ -1770,7 +1777,7 @@ $('#main').addEventListener('click', async e => {
   if (S.current && t.matches('[data-teachnote],[data-teachdone]')) {
     const note = $('#teachNote')?.value.trim();
     if (t.matches('[data-teachnote]') && !note) return;
-    try { await api(`/api/agents/${S.current.id}/teach`, { method: 'POST', body: { note: note || undefined, done: t.matches('[data-teachdone]') } }); if ($('#teachNote')) $('#teachNote').value = ''; toast(t.matches('[data-teachdone]') ? 'הסוכן מסכם את מה שלמד…' : 'ההערה נשלחה'); } catch (er) { toast(er.message); }
+    try { await api(`/api/agents/${S.current.id}/teach`, { method: 'POST', body: { note: note || undefined, done: t.matches('[data-teachdone]') } }); if ($('#teachNote')) $('#teachNote').value = ''; toast(t.matches('[data-teachdone]') ? 'הבוט מסכם את מה שלמד…' : 'ההערה נשלחה'); } catch (er) { toast(er.message); }
     return;
   }
   if (t.matches('[data-chedit]')) return openChannelEditor(S.channels.find(c => c.id === S.channelView));
@@ -1844,7 +1851,7 @@ $('#main').addEventListener('click', async e => {
   if (t.matches('[data-takeover],[data-resume]') && S.current) {
     if (t.matches('[data-takeover]')) { S.paneFull = true; S.paneTab[S.current.id] = 'browser'; }
     else S.paneFull = false;
-    try { await api(`/api/agents/${S.current.id}/${t.matches('[data-takeover]') ? 'pause' : 'resume'}`, { method: 'POST', body: { open: true } }); if (t.matches('[data-takeover]')) toast('הסוכן הושהה — הכרום שלך. כשתסיים לחץ "החזר שליטה"'); } catch (er) { toast(er.message); }
+    try { await api(`/api/agents/${S.current.id}/${t.matches('[data-takeover]') ? 'pause' : 'resume'}`, { method: 'POST', body: { open: true } }); if (t.matches('[data-takeover]')) toast('הבוט הושהה — הכרום שלך. כשתסיים לחץ "החזר שליטה"'); } catch (er) { toast(er.message); }
     return;
   }
   if (t.matches('[data-full]')) { const sh = S.current && lastShotOf(S.current); if (sh) { $('#lightbox img').src = sh.image; $('#lightbox').classList.add('open'); } return; }
@@ -1910,15 +1917,15 @@ function renderSchedForm() {
   const f = ed.freq;
   $('#schedBody').innerHTML = `<div class="form-grid">
     <div class="field" style="grid-column:span 2"><label>שם</label><input class="inp" id="fName" dir="auto" placeholder="למשל: סיכום מיילים בוקר" value="${esc(ed.name)}"></div>
-    <div class="field"><label>הסוכן שמבצע</label><select class="inp" id="fPersona"><option value="">🤖 סוכן כללי</option>${S.personas.map(p => `<option value="${p.id}" ${p.id === ed.personaId ? 'selected' : ''}>${esc(pname(p))}</option>`).join('')}</select></div>
-    <div class="field span3"><label>מה הסוכן צריך לעשות</label><textarea class="inp" id="fPrompt" dir="auto" placeholder="תאר את המשימה כמו שהיית מסביר לעוזר אישי…">${esc(ed.prompt)}</textarea></div>
+    <div class="field"><label>הבוט שמבצע</label><select class="inp" id="fPersona"><option value="">🤖 בוט כללי</option>${S.personas.map(p => `<option value="${p.id}" ${p.id === ed.personaId ? 'selected' : ''}>${esc(pname(p))}</option>`).join('')}</select></div>
+    <div class="field span3"><label>מה הבוט צריך לעשות</label><textarea class="inp" id="fPrompt" dir="auto" placeholder="תאר את המשימה כמו שהיית מסביר לעוזר אישי…">${esc(ed.prompt)}</textarea></div>
     <div class="field span3"><label>מתי</label><div class="seg" id="fType"><button type="button" data-t="daily" class="${f.type === 'daily' ? 'on' : ''}">ימים ושעה קבועים</button><button type="button" data-t="interval" class="${f.type === 'interval' ? 'on' : ''}">כל כמה זמן</button><button type="button" data-t="once" class="${f.type === 'once' ? 'on' : ''}">פעם אחת</button><button type="button" data-t="event" class="${f.type === 'event' ? 'on' : ''}">⚡ כשמשהו קורה</button></div><div style="margin-top:10px" id="fFreq">${freqFields()}</div></div>
     <div class="field"><label>מודל</label><select class="inp" id="fModel">${S.models.map(m => `<option value="${m.id}" ${m.id === ed.model ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select></div>
     <div class="field"><label>הרשאות</label><select class="inp" id="fPerm">${S.perms.map(p => `<option value="${p.id}" ${p.id === ed.permissionMode ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}</select></div>
     <div class="field"><label>מאמץ</label><select class="inp" id="fEffort">${S.efforts.map(e => `<option value="${e}" ${e === ed.effort ? 'selected' : ''}>${EFFORT_LABEL[e]}</option>`).join('')}</select></div>
     <div class="span3" style="display:grid;grid-template-columns:1fr 1fr;gap:4px">${deliverFields(ed.deliver, 'f').replace(/class="field"/g, 'class="field" style="padding:8px 4px"')}</div>
     <div class="field span3"><label>תיקיית עבודה (לא חובה)</label><input class="inp ltr" id="fCwd" placeholder="ריק = תיקייה קבועה למשימה הזו" value="${esc(ed.cwd)}"></div>
-    <div class="field span3"><div class="sw-row" id="fChrome"><span class="sw ${ed.chrome ? 'on' : ''}"></span><div><span>גישה לכרום</span><small>${ed.personaId && personaOf(ed.personaId)?.chrome ? 'לסוכן הזה כבר יש גישה לכרום מההגדרות שלו.' : 'הסוכן יוכל לפתוח טאבים ולגלוש בכרום שלך בזמן הריצה.'}</small></div></div></div>
+    <div class="field span3"><div class="sw-row" id="fChrome"><span class="sw ${ed.chrome ? 'on' : ''}"></span><div><span>גישה לכרום</span><small>${ed.personaId && personaOf(ed.personaId)?.chrome ? 'לבוט הזה כבר יש גישה לכרום מההגדרות שלו.' : 'הבוט יוכל לפתוח טאבים ולגלוש בכרום שלך בזמן הריצה.'}</small></div></div></div>
     <div class="field span3" style="display:flex;align-items:center;gap:10px"><span class="sw ${ed.enabled ? 'on' : ''}" id="fEnabled"></span><span>${ed.enabled ? 'פעילה' : 'כבויה'}</span></div>
   </div>`;
   wireMeButtons($('#schedBody'));
@@ -1954,7 +1961,7 @@ function collectForm() {
 }
 $('#schedForm').addEventListener('submit', async e => {
   e.preventDefault(); collectForm();
-  if (!ed.prompt) return toast('כתוב מה הסוכן צריך לעשות');
+  if (!ed.prompt) return toast('כתוב מה הבוט צריך לעשות');
   if (ed.freq.type === 'daily' && !ed.freq.days.length) return toast('בחר לפחות יום אחד');
   if (ed.freq.type === 'interval' && ed.freq.everyMinutes < 15) return toast('מינימום 15 דקות');
   if (ed.freq.type === 'once' && (!ed.freq.at || new Date(ed.freq.at) < new Date())) return toast('בחר זמן עתידי');
@@ -1989,8 +1996,8 @@ function connect() {
       const fresh = S.pending.filter(x => !before.has(x.id));
       for (const it of fresh) {
         const p = personaOf(it.personaId);
-        toast(`${it.kind === 'question' ? '❓' : '⏸'} ${p ? p.name : 'סוכן'} ${it.kind === 'question' ? 'שואל אותך' : 'ממתין לאישור שלך'}`);
-        if (!S.settings.isApp && document.hidden && 'Notification' in window && Notification.permission === 'granted') new Notification(it.kind === 'question' ? 'סוכן שואל אותך' : 'ממתין לאישור שלך', { body: it.question || actionLabel(it.tool_name) });
+        toast(`${it.kind === 'question' ? '❓' : '⏸'} ${p ? p.name : 'בוט'} ${it.kind === 'question' ? 'שואל אותך' : 'ממתין לאישור שלך'}`);
+        if (!S.settings.isApp && document.hidden && 'Notification' in window && Notification.permission === 'granted') new Notification(it.kind === 'question' ? 'בוט שואל אותך' : 'ממתין לאישור שלך', { body: it.question || actionLabel(it.tool_name) });
       }
       renderList(); renderDash(); updatePersonaLive();
       if (S.view === 'agent' && S.current) { renderAgentExtra(); const i = S.current.messages.length - 1; if (i >= 0) updateMsg(i); }
@@ -2097,7 +2104,7 @@ $('#capsTabs').addEventListener('click', e => { const b = e.target.closest('butt
 $('#loginBtn').addEventListener('click', async () => { try { const r = await api('/api/settings', { method: 'POST', body: { launchAtLogin: !S.settings.launchAtLogin } }); S.settings = r.settings; renderSettings(); toast(S.settings.launchAtLogin ? 'Agent Hub יופעל אוטומטית עם המחשב' : 'הופעלה אוטומטית בוטלה'); } catch (e) { toast(e.message); } });
 $('#list').addEventListener('click', async e => {
   const del = e.target.closest('[data-del]');
-  if (del) { e.stopPropagation(); if (confirm('למחוק את הסוכן הזה מההיסטוריה? (הקבצים שיצר נשארים)')) api('/api/agents/' + del.dataset.del, { method: 'DELETE' }).catch(er => toast(er.message)); return; }
+  if (del) { e.stopPropagation(); if (confirm('למחוק את הבוט הזה מההיסטוריה? (הקבצים שיצר נשארים)')) api('/api/agents/' + del.dataset.del, { method: 'DELETE' }).catch(er => toast(er.message)); return; }
   if (e.target.closest('[data-addp]')) { e.stopPropagation(); openPersonaEditor(null); return; }
   if (e.target.closest('[data-gohome]')) { $('#app').classList.remove('nav'); renderHome(); return; }
   if (e.target.closest('[data-addch]')) { e.stopPropagation(); openChannelEditor(null); return; }
@@ -2117,6 +2124,8 @@ async function boot(reconnect) {
   if (!S.models.some(m => m.id === S.draft.model)) S.draft.model = S.models[0].id;
   renderUsage(); renderSettings();
   if (reconnect) { if (S.view === 'agent' && S.current) openAgent(S.current.id); else if (S.view === 'schedules') renderSchedules(); else if (S.view === 'persona') renderPersona(S.personaView); else renderList(); return; }
+  if (S.settings?.onboarded === false && !$("#onb")?.classList.contains("open")) openOnboarding(0); // first run: the guide
+  if (/^onb-\d$/.test(location.hash.slice(1))) openOnboarding(Number(location.hash.slice(5)));
   const h = location.hash.slice(1);
   if (h === 'schedules') renderSchedules();
   else if (h.startsWith('p-') && personaOf(h.slice(2))) renderPersona(h.slice(2));
@@ -2130,3 +2139,80 @@ async function boot(reconnect) {
   else renderHome();
 }
 boot().then(connect).catch(e => { document.body.innerHTML = `<div class="empty">השרת לא זמין: ${esc(e.message)}</div>`; });
+
+/* ---------------- first-run guide: what this is → are you connected → pick your team → try it ---------------- */
+const KEY_CONN = [['Gmail', '📧', 'מיילים'], ['Google Calendar', '📅', 'יומן'], ['Slack', '💬', 'סלאק'], ['Google Drive', '📁', 'מסמכים (Drive)']];
+function keyConn() {
+  const mcp = S.caps?.mcp || [];
+  return KEY_CONN.map(([n, ic, he]) => { const x = mcp.find(m => m.name === 'claude.ai ' + n); return { n, ic, he, ok: x?.status === 'connected', known: !!x }; });
+}
+function keyConnHTML() {
+  return `<div class="conn-key">${keyConn().map(c => `<div class="ck ${c.ok ? 'ok' : ''}"><span class="ci">${c.ic}</span><b>${c.he}</b><span>${c.ok ? '✓ מחובר' : 'לא מחובר'}</span></div>`).join('')}</div>`;
+}
+const ONB_BOTS = [
+  { h: 'assistant', emoji: '🗂️', title: 'עוזר אישי', desc: 'מסכם מיילים, בודק ביומן ומכין טיוטות תשובה', try: 'מה חשוב לי היום במייל וביומן?' },
+  { h: 'copy', emoji: '✍️', title: 'כותב', desc: 'הודעות, מיילים, פוסטים ותרגומים — בטון שלך', try: 'תכתוב לי הודעת תודה קצרה ללקוח' },
+  { h: 'web', emoji: '🔍', title: 'חוקר', desc: 'מחפש ברשת, משווה מחירים ומסכם', try: 'תשווה לי בין 3 מכונות קפה עד ₪1,000' },
+  { h: 'data', emoji: '📊', title: 'אנליסט', desc: 'עונה על שאלות עם מספרים ומראה אותם בגרף', try: 'כמה מיילים קיבלתי השבוע, לפי יום?' },
+  { h: 'chief', emoji: '🧭', title: 'ראש מטה', desc: 'מקבל בקשה גדולה ומחלק אותה בין הבוטים', try: 'תכין לי תוכנית לשבוע הבא לפי היומן והמיילים' },
+];
+let onb = { step: 0, pick: null, made: [] };
+function openOnboarding(step = 0) {
+  onb = { step, pick: new Set(ONB_BOTS.filter(b => !S.personas.some(p => p.handle === b.h)).slice(0, 2).map(b => b.h)), made: [] };
+  if (!$('#onb')) document.body.insertAdjacentHTML('beforeend', '<div id="onb" class="onb-bg"><div class="onb" id="onbCard"></div></div>');
+  $('#onb').classList.add('open'); renderOnb();
+}
+function closeOnboarding() { $('#onb')?.classList.remove('open'); api('/api/settings', { method: 'POST', body: { onboarded: true } }).then(r => { S.settings = r.settings; }).catch(() => {}); if (S.view === 'home') renderHome(); }
+function onbDots() { return `<div class="onb-dots">${[0, 1, 2, 3].map(i => `<i class="${i === onb.step ? 'on' : i < onb.step ? 'done' : ''}"></i>`).join('')}</div>`; }
+function renderOnb() {
+  const el = $('#onbCard'); if (!el) return;
+  const face = (emoji, name, i) => avatarHTML({ id: 'onb' + i, emoji, name }, i === 1 ? 'working' : 'idle', 64);
+  if (onb.step === 0) el.innerHTML = `${onbDots()}<div class="onb-faces">${face('🗂️', 'עוזר', 0)}${face('✍️', 'כותב', 1)}${face('🔍', 'חוקר', 2)}</div>
+    <h1>ברוך הבא 👋</h1>
+    <p class="onb-lead">כאן יש לך צוות קטן של עוזרים דיגיטליים — "בוטים". כותבים להם מה צריך, במילים פשוטות, והם עושים: קוראים מיילים, בודקים ביומן, כותבים, מחפשים ומסכמים.</p>
+    <ul class="onb-points"><li><span>💬</span>מדברים איתם כמו בוואטסאפ</li><li><span>✋</span>לפני שהם שולחים משהו בשמך — הם תמיד מבקשים אישור</li><li><span>🙋</span>כשמשהו לא ברור — הם שואלים ולא מנחשים, וזוכרים את התשובה</li></ul>
+    <div class="onb-acts"><button class="primary big" data-onb="next">בוא נתחיל</button><button class="ghost" data-onb="skip">דלג</button></div>`;
+  else if (onb.step === 1) {
+    const kc = keyConn(), claudeOk = S.claudeFound !== false;
+    el.innerHTML = `${onbDots()}<h2>בודקים שהכל מחובר</h2><p class="onb-lead">הבוטים עובדים דרך חשבון ה‑Claude שלך. זה מה שמצאתי:</p>
+      <div class="onb-checks">
+        <div class="oc ${claudeOk ? 'ok' : 'bad'}"><span class="oi">${claudeOk ? '✓' : '✗'}</span><div><b>Claude במחשב</b><small>${claudeOk ? 'מותקן ומחובר — מעולה' : 'לא נמצא. צריך להתקין את Claude Code ולהתחבר פעם אחת. בקש עזרה ממי שהתקין לך את האפליקציה.'}</small></div></div>
+        ${kc.map(c => `<div class="oc ${c.ok ? 'ok' : ''}"><span class="oi">${c.ok ? '✓' : c.ic}</span><div><b>${c.he}</b><small>${c.ok ? 'מחובר' : 'לא מחובר — הבוטים לא יוכלו לגשת ל' + c.he}</small></div>${c.ok ? '' : '<a class="mini" href="https://claude.ai/settings/connectors" target="_blank">לחבר</a>'}</div>`).join('')}
+      </div>
+      <small class="onb-note">לא חייבים הכל — אפשר להמשיך ולחבר אחר כך. אחרי שמחברים ב‑claude.ai, לחץ "בדוק שוב".</small>
+      <div class="onb-acts"><button class="primary big" data-onb="next">המשך</button><button class="ghost" data-onb="recheck">בדוק שוב</button><button class="ghost" data-onb="back">חזרה</button></div>`;
+  } else if (onb.step === 2) {
+    el.innerHTML = `${onbDots()}<h2>מי יעבוד בשבילך?</h2><p class="onb-lead">בחר עם אילו בוטים להתחיל. אפשר להוסיף, לשנות ולמחוק אחר כך.</p>
+      <div class="onb-bots">${ONB_BOTS.map(b => { const has = S.personas.some(p => p.handle === b.h); const on = has || onb.pick.has(b.h); return `<button type="button" class="ob ${on ? 'on' : ''} ${has ? 'has' : ''}" data-onb-bot="${b.h}" ${has ? 'disabled' : ''}><span class="oe">${b.emoji}</span><b>${b.title}</b><small>${b.desc}</small><span class="ock">${has ? 'כבר בצוות' : on ? '✓' : '+'}</span></button>`; }).join('')}</div>
+      <div class="onb-acts"><button class="primary big" data-onb="create">${onb.pick.size ? `צור את הצוות (${onb.pick.size})` : 'המשך'}</button><button class="ghost" data-onb="back">חזרה</button></div>`;
+  } else {
+    const bots = ONB_BOTS.filter(b => S.personas.some(p => p.handle === b.h)).slice(0, 4);
+    el.innerHTML = `${onbDots()}<h2>הצוות מוכן 🎉</h2><p class="onb-lead">נסה משימה ראשונה — לחץ על אחת:</p>
+      <div class="onb-try">${bots.map(b => `<button type="button" data-onb-try="${b.h}"><span>${b.emoji}</span><b dir="auto">${esc(b.try)}</b><small>${b.title}</small></button>`).join('') || '<div class="hint-line">אין עדיין בוטים — אפשר להקים בוט במסך הבית.</div>'}</div>
+      <div class="onb-map"><b>איפה מה:</b><span>🏠 <b>בית</b> — מה מחכה לך והצוות</span><span>🤖 <b>לחיצה על בוט</b> — שיחה איתו</span><span>✋ <b>צריך אותך</b> — שאלות ואישורים מהבוטים</span><span>⏰ <b>שגרות</b> — משימות שחוזרות לבד כל יום</span></div>
+      <div class="onb-acts"><button class="primary big" data-onb="done">סיימתי, קדימה</button></div>`;
+  }
+}
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-onb],[data-onb-bot],[data-onb-try]'); if (!t || !t.closest('#onb')) return;
+  if (t.dataset.onbBot) { const h = t.dataset.onbBot; onb.pick.has(h) ? onb.pick.delete(h) : onb.pick.add(h); return renderOnb(); }
+  if (t.dataset.onbTry) {
+    const p = S.personas.find(x => x.handle === t.dataset.onbTry), b = ONB_BOTS.find(x => x.h === t.dataset.onbTry);
+    closeOnboarding(); if (!p) return;
+    openBotChat(p.id); setTimeout(() => { const ta = $('#input'); if (ta) { ta.value = b.try; ta.dispatchEvent(new Event('input')); ta.focus(); } }, 150);
+    return toast('לחץ על החץ כדי לשלוח ✨');
+  }
+  const k = t.dataset.onb;
+  if (k === 'skip' || k === 'done') return closeOnboarding();
+  if (k === 'next') { onb.step++; return renderOnb(); }
+  if (k === 'back') { onb.step--; return renderOnb(); }
+  if (k === 'recheck') { t.innerHTML = '<i class="spin"></i>'; try { const r = await api('/api/capabilities?refresh=1'); S.caps = r.caps; } catch {} return renderOnb(); }
+  if (k === 'create') {
+    t.disabled = true; t.innerHTML = '<i class="spin"></i> מקים את הצוות…';
+    for (const h of onb.pick) {
+      const tp = PERSONA_TEMPLATES.find(x => x.handle === h); if (!tp || S.personas.some(p => p.handle === h)) continue;
+      try { const r = await api('/api/personas', { method: 'POST', body: { ...tp } }); S.personas.push(r.persona); } catch (er) { toast(er.message); }
+    }
+    renderList(); onb.step = 3; return renderOnb();
+  }
+});
