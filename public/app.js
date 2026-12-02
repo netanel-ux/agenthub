@@ -1321,6 +1321,20 @@ document.addEventListener('click', e => {
 // Easy reading: everything a bit bigger (remembered on this computer)
 function applyEasy() { let on = false; try { on = localStorage.getItem('easy') === '1'; } catch {} document.body.classList.toggle('easy', on); return on; }
 applyEasy();
+// "What I did": a checklist built from the actions of a finished reply (when the bot made no plan)
+function pastVerb(n) {
+  const v = verbOf(n);
+  if (/טוען כלים|בונה תוכנית|מתקדם בתוכנית/.test(v)) return null;
+  return v.replace('קורא', 'קרא').replace('עורך', 'ערך').replace('מחפש', 'חיפש').replace('עובד', 'עבד').replace('בודק', 'בדק').replace('מעביר', 'העביר').replace('מריץ', 'הריץ').replace('שואל', 'שאל').replace('מכין', 'הכין').replace('מתייעץ', 'התייעץ').replace('מעדכן', 'עדכן').replace('גולש', 'גלש').replace('משתמש', 'השתמש').replace('קובע לעצמו', 'קבע לעצמו').replace('מפעיל', 'הפעיל').replace('נזכר', 'נזכר').replace(/…$/, '');
+}
+function didHTML(m) {
+  const tools = m.blocks.filter(b => b.type === 'tool');
+  if (!tools.length) return '';
+  const items = new Map();
+  for (const t of tools) { const v = pastVerb(t.name); if (!v) continue; const x = items.get(v) || { n: 0, err: 0 }; x.n++; if (t.isError) x.err++; items.set(v, x); }
+  if (!items.size) return '';
+  return `<details class="plan did" open><summary>✅ <b>מה עשיתי</b><span class="pl-c">${tools.length} פעולות</span></summary><ol>${[...items].slice(0, 10).map(([v, x]) => `<li class="${x.err === x.n ? 'blocked' : 'done'}"><span class="pl-i">${x.err === x.n ? '!' : '✓'}</span><span dir="auto">${esc(v)}${x.n > 1 ? ` <small style="display:inline">×${x.n}</small>` : ''}</span></li>`).join('')}</ol></details>`;
+}
 // The bot's plan (task_plan) as a live checklist, progress from task_step
 function planOf(m) {
   const bl = m.blocks || [], k = bl.map(b => b.type === 'tool' && /agent-hub__task_plan$/.test(b.name)).lastIndexOf(true);
@@ -1335,7 +1349,7 @@ function planHTML(pl, running) {
   const n = pl.steps.length, d = pl.steps.filter(x => x.st === 'done' || x.st === 'skipped').length;
   const ic = { todo: '<i class="pl-o"></i>', doing: '<i class="spin p"></i>', done: '✓', skipped: '–', blocked: '!' };
   const body = `${pl.goal ? `<div class="pl-goal" dir="auto">🎯 ${esc(pl.goal)}</div>` : ''}<ol>${pl.steps.map(x => `<li class="${x.st}"><span class="pl-i">${ic[x.st] || ic.todo}</span><span dir="auto">${esc(x.text)}${x.note ? `<small dir="auto">${esc(x.note)}</small>` : ''}</span></li>`).join('')}</ol>${pl.done ? `<div class="pl-done" dir="auto">✅ גמור כש: ${esc(pl.done)}</div>` : ''}`;
-  return `<details class="plan" ${running ? 'open' : ''}><summary>📋 <b>התוכנית</b><span class="pl-c">${d}/${n}${d === n ? ' ✓' : ''}</span><span class="pl-bar"><i style="width:${Math.round(100 * d / n)}%"></i></span></summary>${body}</details>`;
+  return `<details class="plan" open><summary>${!running && d === n ? '✅ <b>מה עשיתי</b>' : '📋 <b>התוכנית</b>'}<span class="pl-c">${d}/${n}${d === n ? ' ✓' : ''}</span><span class="pl-bar"><i style="width:${Math.round(100 * d / n)}%"></i></span></summary>${body}</details>`;
 }
 // 👍/👎 on an answer — a 👎 asks what was wrong, and that becomes a lesson for the bot
 function fbHTML(aid, m) {
@@ -1355,6 +1369,7 @@ function msgHTML(m, i, a) {
   m.blocks.forEach((b, bi) => {
     if (b.type === 'tool' && /agent-hub__task_(plan|step)$/.test(b.name)) return; // shown as the plan checklist
     if (b.type === 'tool') { run.push(b); return; }
+    if (!running && bi < lastToolIdx) return; // finished: notes hidden, tools stay one group
     flush(false);
     if (bi > lastToolIdx) answer += `<div class="md" data-b="${bi}">${md(b.text)}</div>`;
     else if (running) work += `<div class="md narr" data-b="${bi}">${md(b.text)}</div>`;
@@ -1383,8 +1398,14 @@ function msgHTML(m, i, a) {
   const foot = !running && (m.durationMs || m.blocks.length || m.delivery) ? `<div class="msg-foot"><span class="hv">${m.ts ? fmtClock(m.ts + (m.durationMs || 0)) : ''}</span>${m.durationMs ? `<span class="hv">${fmtDur(m.durationMs)}</span>` : ''}${m.numTurns ? `<span class="hv">${m.numTurns} צעדים</span>` : ''}<span class="hv" title="${m.level ? 'נבחר אוטומטית לפי קושי המשימה' : ''}">${esc(modelLabel(m.actualModel || m.model))}${m.level ? ' · ' + ({ simple: 'משימה פשוטה', normal: 'משימה רגילה', hard: 'משימה מורכבת' }[m.level] || '') : ''}</span>${hasAns ? `<button class="hv" data-copy="${i}">${ICON.copy}העתק</button>` + fbHTML(a.id, m) : ''}${ansText.length > 1300 ? `<button class="hv" data-artopen="${i}">פתח בחלונית</button>` : ''}${isLast && a.status === 'idle' && hasAns ? `<button class="hv" data-skill title="הפוך את מה שהבוט עשה כאן למיומנות שכל הסוכנים יוכלו לחזור עליה">💡 שמור כמיומנות</button>` : ''}${deliveryHTML(m, i)}${(m.decisions || []).map(d => `<span class="dec ${d.kind === 'question' ? 'answer' : d.decision}">${d.kind === 'question' ? '💬 ענית: ' + esc(String(d.answer || '').slice(0, 40)) + (d.learned ? ` · 🧠 נשמר ${esc(d.learnedTo || '')}` : '') : (d.decision === 'allow' ? '✓ אישרת: ' : '✗ דחית: ') + esc(actionLabel(d.tool_name))}</span>`).join('')}</div>` : '';
   const p = personaOf(a.personaId);
   const av = `<div class="bot-av">${p ? personaAvatar(p, 28) : avatarHTML(null, running ? 'working' : 'idle', 28)}</div>`;
-  const plan = planHTML(planOf(m), running);
-  return `<div class="msg bot ${running ? 'running' : 'done'}" data-i="${i}">${av}<div class="bot-col">${plan}${work ? `<div class="work">${work}</div>` : ''}${bub}${dash}${outs}${err}${tail}${foot}</div></div>`;
+  const pl = planOf(m);
+  if (!running) {
+    const check = pl ? planHTML(pl, false) : didHTML(m);
+    const body = (answer ? `<div class="tc-ans ${long ? 'long' : ''}" data-key="${key}">${answer}${long ? `<button class="bub-more" data-expand="${key}">הצג הכל</button>` : ''}</div>` : '') + dash;
+    const card = check || body ? `<div class="turn-card ${pop ? 'pop' : ''}">${check}${body}${work ? `<div class="tc-tech">${work}</div>` : ''}</div>` : (work ? `<div class="work">${work}</div>` : '');
+    return `<div class="msg bot done" data-i="${i}">${av}<div class="bot-col">${card}${outs}${err}${foot}</div></div>`;
+  }
+  return `<div class="msg bot running" data-i="${i}">${av}<div class="bot-col">${planHTML(pl, true)}${work ? `<div class="work">${work}</div>` : ''}${bub}${dash}${err}${tail}</div></div>`;
 }
 const TOOL_ICONS = [[/claude-in-chrome/, '🌐'], [/Gmail/, '📧'], [/Slack/, '💬'], [/Calendar/, '📅'], [/Drive|Docs|Sheets/, '📁'], [/Facebook/, '📣'], [/HubSpot/, '🧲'], [/monday/, '📋'], [/Apollo/, '🎯'], [/agent-hub__delegate|list_agents/, '🤝'], [/ask_human/, '❓'], [/show_dashboard/, '📊'], [/propose_agent/, '🧭'], [/vault/, '🔐'], [/^Bash$/, '⌨️'], [/^(Read|Grep|Glob|LS)$/, '📖'], [/^(Write|Edit|MultiEdit|NotebookEdit)$/, '✏️'], [/^Web(Search|Fetch)$/, '🔎'], [/^(Task|Agent)$/, '🤖'], [/^Skill$/, '💡'], [/^ToolSearch$/, '🧰']];
 const toolIcon = n => (TOOL_ICONS.find(([re]) => re.test(n)) || [0, '⚙️'])[1];
@@ -1859,7 +1880,7 @@ $('#main').addEventListener('click', async e => {
     t.disabled = false; t.innerHTML = '↺ שיחה חדשה';
     return;
   }
-  if (t.matches('[data-expand]')) { S.expanded.add(t.dataset.expand); const b = t.closest('.bub'); if (b) { b.classList.remove('long'); t.remove(); } return; }
+  if (t.matches('[data-expand]')) { S.expanded.add(t.dataset.expand); const b = t.closest('.bub, .tc-ans'); if (b) { b.classList.remove('long'); t.remove(); } return; }
   if (t.matches('[data-older]')) { t.disabled = true; return loadOlder(); }
   if (t.matches('[data-profile]')) return renderPersona(t.dataset.profile);
   const a0 = S.current;
