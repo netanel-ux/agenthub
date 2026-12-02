@@ -93,6 +93,16 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { agent: { type: 'string', description: 'Handle or name of the teammate, or "all" (group chats only)' }, question: { type: 'string', description: 'Self-contained question with the context they need' } }, required: ['agent', 'question'] },
   },
   {
+    name: 'recall',
+    description: "Search past conversations for something relevant — your own (default) or the whole team's (scope \"team\"). Returns the closest past requests with their answers and dates. Use when the user refers to something earlier (\"like last time\", \"what did we decide about X\", \"the report from last week\") and before redoing work that may already have been done.",
+    inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'Keywords: names, campaigns, topics, IDs' }, scope: { type: 'string', enum: ['mine', 'team'] } }, required: ['query'] },
+  },
+  {
+    name: 'follow_up',
+    description: "Schedule yourself to come back in N days and check whether something worked (a recommendation, a campaign/budget change, an automation, an outreach). At that time you get the check as a new task: verify the real result, tell the user briefly, and record what you learned. Use it whenever the effect of your work can only be judged later.",
+    inputSchema: { type: 'object', properties: { days: { type: 'number', description: 'How many days from now (e.g. 1, 3, 7)' }, check: { type: 'string', description: 'Exactly what to check and how (IDs, metrics, what success looks like)' }, why: { type: 'string', description: 'Context: what was done and what you expect to happen' } }, required: ['days', 'check'] },
+  },
+  {
     name: 'teach_status',
     description: 'Teach-a-Workflow mode only: returns {done, minutes, newNotesFromUser}. Call it every observation round while the user demonstrates a process in Chrome.',
     inputSchema: { type: 'object', properties: {} },
@@ -194,6 +204,8 @@ async function call(name, args = {}) {
     case 'propose_routine': return (await hubWait('propose_routine', args)).text || 'done';
     case 'group_assign': return (await hub('group_assign', args)).text;
     case 'group_post': return (await hub('group_post', args)).text;
+    case 'recall': return (await hub('recall', args)).text;
+    case 'follow_up': return (await hub('follow_up', args)).text;
     case 'ask_teammate': return (await hubWait('ask_teammate', args)).text;
     case 'teach_status': return (await hub('teach', {})).text;
     case 'suggest': return (await hub('suggest', args)).text;

@@ -135,6 +135,8 @@ const AGENT_PROMPT = [
   '- goal_update: record progress on the user\'s goals (listed below, if any).',
   '- group_assign / group_post: only inside a group chat — hand a task to a group member (their result comes back to you automatically) or post an update to the group.',
   '- ask_teammate: ask a teammate a question and get their answer back within a minute or two, while you keep the task — a second opinion, a fact or number from their domain, a check on your assumption or plan. They answer read-only (no actions). In a group, agent "all" asks everyone.',
+  '- recall: search past conversations — yours (default) or the whole team\'s. Use it when the user refers to something earlier ("like last time", "what did we decide about X") and before redoing work that may already have been done.',
+  '- follow_up: schedule yourself to come back later (in N days) and check whether something worked — e.g. after you recommend or change a campaign, an automation, outreach. When it runs you check the real result and learn from it.',
   '- show_dashboard: show numbers as a small visual dashboard in the app (KPI tiles + up to 2 simple charts). Use it whenever your answer has data worth seeing.',
   'Sensitive actions (sending email or Slack messages, calendar changes, ad changes, sharing files) automatically pause for the user\'s approval — call the tool normally. If the user denies it, do not retry; continue without it.',
   '',
@@ -144,7 +146,8 @@ const AGENT_PROMPT = [
   '- Verify before you claim: after an action, read it back (the draft exists, the cell changed, the file is there). Sanity-check numbers: do they add up, are they plausible against the previous period?',
   '- The doubt rule: if you have even a small doubt about something that matters — a number, an assumption, how to read the request, or anything in a teammate\'s domain — resolve it before you answer: check with tools, or ask the teammate whose role covers it (mcp__agent-hub__ask_teammate). Never hide a doubt and never guess.',
   '- Before the final answer, a short self-check: did I answer exactly what was asked? Is every number sourced? What is the most likely way I am wrong here? Fix what you find.',
-  '- Learn: when the user corrects you, or a teammate catches a mistake, add a one-line lesson under "## לקחים" in your AGENT_NOTES.md so it does not happen again.',
+  '- Learn all the time: lessons from the user\'s corrections, 👎 and edits on approval cards are recorded for you automatically (see "Lessons" below) — follow them. You add a one-line lesson under "## לקחים" in your AGENT_NOTES.md when a teammate catches a mistake or you discover yourself what works / what does not.',
+  '- Experience: before a task, check your playbooks (below) — they record how you did this kind of task before and the pitfalls. When something you recommend or change can only be judged later, set a follow_up to check it.',
   '',
   '# How to write your answer — the user cares a lot about this',
   '- Write the final answer like a WhatsApp message from a sharp colleague: plain, short, conversational, in the user\'s language. Hard limit: at most 4 short lines, about 400 characters (more only if the user asked for detail). Start with the bottom line: what you found / did, and what the user needs to do, if anything.',
@@ -316,6 +319,7 @@ function resolvePending(id, payload) {
     // show what was actually executed (the user may have edited it on the approval card)
     const blk = p.toolUseId && m?.blocks?.find(x => x.type === 'tool' && x.id === p.toolUseId);
     if (blk) { blk.approval = payload.decision; if (payload.updatedInput && JSON.stringify(payload.updatedInput) !== JSON.stringify(blk.input)) { blk.input = payload.updatedInput; blk.edited = true; } }
+    if (p.kind === 'approval') learnFromApproval(a, p, payload).catch(e => console.error('learn', e));
     if (payload.decision !== 'deny' || payload.message !== 'agent finished') logActivity({ kind: p.kind === 'question' ? 'answer' : 'approval', agentId: a.id, personaId: a.personaId, decision: p.kind === 'question' ? null : payload.decision, edited: !!(payload.updatedInput && JSON.stringify(payload.updatedInput) !== JSON.stringify(p.input)), tool: p.tool_name || null, text: p.kind === 'question' ? `${p.question} → ${payload.answer || '(ללא תשובה)'}` : p.kind === 'proposal' ? `סוכן חדש: ${p.input?.name || ''}` : p.kind === 'routine' ? `שגרה: ${p.input?.name || ''}` : actionSummary(p.tool_name, payload.updatedInput || p.input) });
     if (m?.role === 'assistant') { (m.decisions ||= []).push({ kind: p.kind, tool_name: p.tool_name, question: p.question, decision: payload.decision, answer: payload.answer, ts: Date.now() }); emitMsg(a, a.messages.length - 1); }
     emitAgent(a); saveSoon(a);
@@ -364,6 +368,10 @@ if (!fs.existsSync(ABOUT_FILE)) { // seed from the Chief of Staff's profile, if 
 }
 const readAbout = () => { try { return fs.readFileSync(ABOUT_FILE, 'utf8'); } catch { return ''; } };
 // The "## לקחים" (lessons) section of a bot's notes goes straight into its system prompt, so corrections stick.
+function playbookLines(p) {
+  const idx = playbookIndex(p).slice(0, 20);
+  return idx.length ? `\n\n# Your playbooks — how you did these kinds of tasks before. If one matches the task, Read it BEFORE you start and follow it; if you find a better way, update the file.\n${idx.map(x => `- ${x.title}${x.when ? ' — ' + x.when : ''} (${x.path})`).join('\n')}` : '';
+}
 function lessonsOf(file) {
   let t = ''; try { t = fs.readFileSync(file, 'utf8'); } catch { return ''; }
   const m = t.match(/^##\s*(לקחים|Lessons)[^\n]*\n([\s\S]*?)(?=^##\s|(?![\s\S]))/im);
@@ -396,7 +404,7 @@ function systemPromptFor(a) {
 ${p.role || ''}
 
 You are one of the user's standing agents and you handle every task that belongs to this role.
-Long-term memory: ${notes} — read it at the start of a task if it exists. When you learn something durable (account IDs, preferences, conventions, decisions, recurring issues), add a short line there. Keep it concise.${lessons ? `\n\n# Lessons you learned (from "## לקחים" in your notes) — follow them\n${lessons}` : ''}
+Long-term memory: ${notes} — read it at the start of a task if it exists. When you learn something durable (account IDs, preferences, conventions, decisions, recurring issues), add a short line there. Keep it concise.${playbookLines(p)}${lessons ? `\n\n# Lessons you learned (from "## לקחים" in your notes) — follow them\n${lessons}` : ''}
 
 # Answer style overrides any "output format" above
 The user's latest instruction: answers in chat (and in Slack/email) are short WhatsApp-style messages, and numbers go to mcp__agent-hub__show_dashboard — never tables or report sections in the chat answer. If your role describes a report/table format, use it only for files you produce (Sheets, docs, reports/ folder) or when the user explicitly asks for that table; the chat answer stays 1–5 short lines.`;
@@ -908,6 +916,144 @@ ${rows}
   } finally { reflecting = false; }
 }
 
+// ---------- learning loop (v1.20): corrections & edits → lessons, playbooks from success, recall, follow-ups ----------
+const learningOn = () => appSettings.learning !== false;
+async function makeLesson(p, request, answer, complaint, kind = 'complaint') {
+  const out = await runQuick(`An AI agent (role: ${String(p.role || p.name).replace(/\s+/g, ' ').slice(0, 200)}) did some work for a user, and the user ${kind === 'edit' ? 'changed it' : 'was not happy with it'}.
+
+What the user asked for:
+"""${String(request || '').slice(0, 1500)}"""
+What the agent ${kind === 'edit' ? 'prepared' : 'answered'}:
+"""${String(answer || '').slice(0, 2500)}"""
+${kind === 'edit' ? 'What the user changed it to before approving' : "The user's reaction"}:
+"""${String(complaint || '').slice(0, 2500)}"""
+
+${kind === 'edit' ? 'What does this teach about how the user wants things done (tone, length, wording, structure, recipients, content)? If the change is trivial or specific to this one case only (a typo, a one-off detail), output exactly NONE.' : 'If this is not really about how the agent should work (e.g. just new information for this task), output exactly NONE.'}
+Otherwise write ONE short, actionable lesson so it is right next time — in Hebrew, starting with what to do ("תמיד…", "לפני…", "לא…"), specific to this kind of task, max 25 words. Output only the lesson.`, 45000, SONNET);
+  const l = out.split('\n').map(s => s.trim()).filter(Boolean)[0] || '';
+  return !l || /^NONE\b/i.test(l) ? null : l.replace(/^["“]|["”]$/g, '');
+}
+function noteLesson(a, p, lesson, how, um) {
+  appendLesson(p, lesson);
+  logActivity({ kind: 'learn', agentId: a.id, personaId: p.id, text: `${how}: ${lesson}` });
+  if (um) { um.learned = lesson; saveNow(a); broadcast({ type: 'full', agent: a }); }
+}
+// A correction in the user's own words ("no, I meant…", "don't…", "next time…") becomes a lesson — no 👎 needed.
+async function maybeLearn(a, text, prev, um) {
+  const p = personaById(a.personaId);
+  if (!learningOn() || !p || !prev || String(text).trim().length < 6) return;
+  const ans = answerWithData(prev); if (!ans) return;
+  const q = await runQuick(`An AI agent answered a user, then the user wrote a new message.
+
+Agent's previous answer:
+"""${ans.slice(-1500)}"""
+User's new message:
+"""${String(text).slice(0, 1500)}"""
+
+Does the new message correct the agent, say it misunderstood or got something wrong, complain about the answer or its style, or state how the agent should work from now on ("next time…", "always…", "don't…", "I told you…")? A plain follow-up, a new request, more details for the same task, thanks or a question is NOT. Answer YES or NO only.`, 20000);
+  if (!/^\W*YES/i.test(q)) return;
+  const i = a.messages.indexOf(prev), req = [...a.messages.slice(0, i)].reverse().find(x => x.role === 'user')?.text || '';
+  const lesson = await makeLesson(p, req, ans, text);
+  if (lesson) noteLesson(a, p, lesson, 'למד מתיקון שלך', um);
+}
+// Edits on an approval card (an email you rewrote, a message you shortened) teach the user's preferences; so does a denial with a reason.
+async function learnFromApproval(a, item, payload) {
+  const p = personaById(a.personaId);
+  if (!learningOn() || !p || item.kind !== 'approval') return;
+  const req = [...a.messages].reverse().find(x => x.role === 'user')?.text || '';
+  let lesson = null;
+  if (payload.decision === 'allow' && payload.updatedInput && JSON.stringify(payload.updatedInput) !== JSON.stringify(item.input))
+    lesson = await makeLesson(p, req, `${item.tool_name}\n${JSON.stringify(item.input, null, 1).slice(0, 2400)}`, JSON.stringify(payload.updatedInput, null, 1).slice(0, 2400), 'edit');
+  else if (payload.decision === 'deny' && payload.message && payload.message !== 'agent finished')
+    lesson = await makeLesson(p, req, `${item.tool_name}\n${JSON.stringify(item.input, null, 1).slice(0, 2400)}`, `דחה את הפעולה. הסיבה שלו: ${payload.message}`);
+  if (lesson) noteLesson(a, p, lesson, payload.decision === 'allow' ? 'למד מהעריכה שלך' : 'למד מהדחייה שלך');
+}
+// Playbooks: after a complex task succeeds, how it was done (tools, IDs, pitfalls) is written down; next time the bot starts from it.
+const pbDir = p => path.join(personaHome(p), 'playbooks');
+function playbookIndex(p) {
+  let files = []; try { files = fs.readdirSync(pbDir(p)).filter(f => f.endsWith('.md')); } catch { return []; }
+  return files.map(f => { let t = ''; try { t = fs.readFileSync(path.join(pbDir(p), f), 'utf8'); } catch {} return { file: f, path: path.join(pbDir(p), f), title: (t.match(/^#\s+(.+)$/m) || [])[1] || f.replace(/\.md$/, ''), when: (t.match(/^מתי:\s*(.+)$/m) || [])[1] || '', mtime: (() => { try { return fs.statSync(path.join(pbDir(p), f)).mtimeMs; } catch { return 0; } })() }; })
+    .sort((x, y) => y.mtime - x.mtime);
+}
+async function distillPlaybook(a, msg, request) {
+  const p = personaById(a.personaId);
+  const tools = msg.blocks.filter(b => b.type === 'tool' && !b.name.startsWith('mcp__agent-hub__'));
+  if (!p || tools.length < 8) return;
+  const idx = playbookIndex(p);
+  const steps = tools.slice(0, 70).map((t, i) => `${i + 1}. ${t.name.replace(/^mcp__(claude_ai_)?/, '')} ${JSON.stringify(t.input || {}).slice(0, 180)}${t.isError ? ' → ERROR: ' + String(t.result || '').replace(/\s+/g, ' ').slice(0, 140) : ''}`).join('\n');
+  const out = await runQuick(`You keep a library of playbooks for an AI agent (role: ${String(p.role || p.name).replace(/\s+/g, ' ').slice(0, 250)}). A playbook records HOW a kind of task was done successfully, so next time it goes faster and avoids the same dead ends.
+
+Existing playbooks:
+${idx.map(x => `- ${x.file}: ${x.title} — ${x.when}`).join('\n') || '(none yet)'}
+
+The task the agent just finished:
+Request: """${String(request || '').slice(0, 1500)}"""
+Tool calls, in order:
+${steps}
+Final answer: """${answerWithData(msg).slice(0, 1500)}"""
+
+Decide:
+- Nothing reusable (a one-off) → output exactly: NONE
+- An existing playbook covers this kind of task → first line: UPDATE <file name>, then the full improved playbook (keep what is still true, add what was learned).
+- Otherwise → first line: NEW, then the playbook.
+Playbook format — Hebrew, concise, at most 25 lines:
+# <short name for this TYPE of task>
+מתי: <one line: when to use it>
+## צעדים
+1. <concrete: which tool/connector, which account/board/sheet IDs, filters and fields that worked>
+## מלכודות
+- <what failed or wasted time here, and what to do instead>`, 120000, SONNET);
+  const lines = out.trim().split('\n'), head = (lines[0] || '').trim();
+  console.log('playbook', p.name, '→', head.slice(0, 80) || '(no output)');
+  if (!head || /^NONE\b/i.test(head)) return;
+  const body = lines.slice(1).join('\n').trim();
+  if (!/^#\s+\S/m.test(body)) return;
+  const upd = head.match(/^UPDATE\s+(\S+\.md)/i), known = upd && idx.find(x => x.file === upd[1]);
+  const title = (body.match(/^#\s+(.+)$/m) || [])[1] || 'playbook';
+  const file = known ? known.file : (title.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'playbook') + '.md';
+  fs.mkdirSync(pbDir(p), { recursive: true }); fs.writeFileSync(path.join(pbDir(p), file), body + '\n');
+  logActivity({ kind: 'playbook', agentId: a.id, personaId: p.id, text: `${known ? 'עדכן' : 'כתב'} פלייבוק: ${title}` });
+}
+// Recall: search past conversations (the bot's own, or the whole team's).
+const STOP = new Set('את של על עם זה זו מה לי לך אני אתה הוא היא אנחנו הם לא כן גם או אם כל יש אין רק עוד כמו אבל כי מי איך למה מתי איפה the a an and or of to in on for is are was it this that with be as at by from'.split(' '));
+function recallSearch(query, me, scope) {
+  const terms = [...new Set(String(query).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(t => t.length >= 2 && !STOP.has(t)))].slice(0, 12);
+  if (!terms.length) return [];
+  const hits = [];
+  for (const x of agents.values()) {
+    if (scope !== 'team' && x.personaId !== me.personaId) continue;
+    const ms = x.messages;
+    for (let i = 0; i < ms.length; i++) {
+      const u = ms[i]; if (u.role !== 'user' || !u.text || /^[🪞⏱↩🔍]/u.test(u.text)) continue;
+      const ans = ms[i + 1]?.role === 'assistant' ? answerWithData(ms[i + 1]) : '';
+      if (x.id === me.id && i >= ms.length - 2) continue; // the current turn
+      const hay = (u.text + '\n' + ans).toLowerCase();
+      let score = 0; for (const t of terms) if (hay.includes(t)) score += u.text.toLowerCase().includes(t) ? 2 : 1;
+      if (!score) continue;
+      const ageDays = (Date.now() - (u.ts || x.updatedAt)) / 864e5;
+      hits.push({ score: score / terms.length + Math.max(0, 0.3 - ageDays / 100), ts: u.ts || x.updatedAt, who: pName(x.personaId), group: x.channelId ? channels.find(c => c.id === x.channelId)?.name : null, q: u.text, a: ans });
+    }
+  }
+  return hits.sort((p1, p2) => p2.score - p1.score).slice(0, 6);
+}
+// Follow-ups: a bot that recommends or changes something comes back later to check whether it worked — and learns from it.
+function createFollowUp(a, b) {
+  const p = personaById(a.personaId);
+  const check = String(b.check || '').trim().slice(0, 1500); if (!check) return 'Say what to check.';
+  const days = Math.max(0.1, Math.min(60, Number(b.days) || 3));
+  if (schedules.filter(s => s.followUp && s.personaId === (p?.id || null) && s.enabled).length >= 12) return 'You already have 12 open follow-ups — check those first.';
+  const at = new Date(Date.now() + days * 864e5);
+  if (at.getHours() < 8) at.setHours(9, 0, 0, 0); else if (at.getHours() > 20) { at.setDate(at.getDate() + 1); at.setHours(9, 0, 0, 0); }
+  const made = new Date().toLocaleDateString('he-IL');
+  const s = normSchedule({ name: `🔁 מעקב: ${check.replace(/\s+/g, ' ').slice(0, 50)}`, prompt: `[🔁 מעקב שקבעת לעצמך ב-${made}]${b.why ? `\nהקשר: ${String(b.why).slice(0, 1500)}` : ''}\nמה לבדוק: ${check}\n\nבדוק בפועל (בכלים) מה קרה, והשווה למה שציפית. כתוב למשתמש בקצרה מה יצא ומה אתה מציע עכשיו. אם למדת משהו על מה עובד ומה לא — הוסף לקח ל-"## לקחים" ב-AGENT_NOTES.md, ואם יש פלייבוק מתאים — עדכן אותו.`, personaId: p?.id || null, freq: { type: 'once', at: at.toISOString() } },
+    { id: crypto.randomBytes(5).toString('hex'), createdAt: Date.now(), enabled: true, model: p?.model || a.model, effort: '', permissionMode: 'auto', chrome: !!(p?.chrome), personaId: p?.id || null });
+  s.followUp = true; s.fromAgentId = a.id;
+  s.nextRunAt = computeNext(s); if (!s.nextRunAt) return 'Could not schedule that time.';
+  schedules.push(s); saveSchedules();
+  logActivity({ kind: 'followup', agentId: a.id, personaId: a.personaId, text: `${at.toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })} — ${check.slice(0, 200)}` });
+  return `Follow-up scheduled for ${at.toLocaleString('he-IL')}. You will get this check as a new task then.`;
+}
+
 // Peer review: after a bot answers the user in a group, a teammate checks it; real problems go back to the author to fix.
 function lastUserText(ch) { return [...(ch.log || [])].reverse().find(x => x.kind === 'user')?.text || ''; }
 async function peerReview(ch, a, msg) {
@@ -1014,10 +1160,14 @@ function runTurn(a, prompt, opts = {}) {
   // opts.display: what the user sees in the thread (the prompt may carry extra context, e.g. a channel's history)
   const files = (opts.files || []).filter(f => f && f.path && path.resolve(f.path).startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(f.path)).slice(0, 20);
   if (files.length) prompt += `\n\n[קבצים שהמשתמש צירף — קרא אותם עם הכלי Read (גם תמונות ו-PDF):]\n${files.map(f => '- ' + f.path).join('\n')}`;
+  const prevAns = [...a.messages].reverse().find(m => m.role === 'assistant' && m.done);
   a.messages.push({ role: 'user', text: opts.display || prompt.replace(/\n\n\[קבצים שהמשתמש צירף[\s\S]*$/, ''), ts: Date.now(), model: a.model, ...(files.length ? { files: files.map(f => ({ name: f.name, path: f.path, size: f.size })) } : {}), ...(deliver ? { deliver } : {}), ...(opts.via ? { via: opts.via } : {}) });
   const msg = { role: 'assistant', blocks: [], ts: Date.now(), model: a.model, ...(opts.reportTo ? { reportTo: opts.reportTo } : {}), ...(opts.handoffId ? { handoffId: opts.handoffId } : {}), ...(opts.noReview ? { noReview: true } : {}) };
   a.messages.push(msg);
   const mi = a.messages.length - 1;
+  const um = a.messages[mi - 1], utext = String(opts.display || '');
+  if (prevAns && a.personaId && !a.scheduleId && [undefined, null, 'group', 'slack', 'app'].includes(opts.via) && !/^[🤝↩🔍⏱🪞🎓📋💡⚡⏰↻]/u.test(utext || prompt) && !/^\[/.test(utext || prompt))
+    maybeLearn(a, utext || prompt, prevAns, um).catch(e => console.error('learn', e));
   a.status = 'running';
   a.updatedAt = Date.now();
   delete a.interrupted;
@@ -1041,6 +1191,8 @@ function runTurn(a, prompt, opts = {}) {
       try { host()?.notify?.(/תדריך|brief/i.test(s?.name || '') ? '☀️ התדריך מוכן' : `⏰ ${s?.name || 'שגרה'} ${a.status === 'idle' ? 'הסתיימה' : 'נכשלה'}`, preview(a).slice(0, 120)); } catch {}
     }
     if (deliver && a.status === 'idle' && answerWithData(msg)) deliverResult(a, mi, deliver);
+    if (learningOn() && a.status === 'idle' && a.personaId && !['reflect', 'scan', 'watchdog'].includes(opts.via) && a.source !== 'reflect' && !a.wrapUp && msg.blocks.filter(b => b.type === 'tool').length >= 8)
+      distillPlaybook(a, msg, a.messages[mi - 1]?.text || '').catch(e => console.error('playbook', e));
     slack.onTurnDone(a, msg);
     a.paused = false; a.act = null;
     if (teach.has(a.id)) { teach.delete(a.id); a.teach = false; }
@@ -1150,6 +1302,7 @@ function runTurn(a, prompt, opts = {}) {
     if (a.status !== 'running' || a.routeCancel) { a.routeCancel = false; if (a.status === 'running') a.status = 'stopped'; return finish(); }
     const k = args.indexOf('--model'); if (k >= 0 && r.model) args[k + 1] = r.model;
     msg.model = r.model || a.model; if (r.level) msg.level = r.level;
+    if (r.level === 'hard' && !a.effort && !args.includes('--effort')) args.splice(args.indexOf('--model'), 0, '--effort', 'high'); // more thinking for hard tasks
     if (r.level === 'hard' && !r.reused && opts.via !== 'consult') prompt += planNote(a);
     emitMsg(a, mi); launch();
   }).catch(() => launch());
@@ -1581,7 +1734,7 @@ function settings() {
     isApp: !!host(), launchAtLogin: !!host()?.getLoginItem?.(),
     approvals: appSettings.approvals !== false, sensitiveTools: SENSITIVE_TOOLS, approvalCats: approvalCats(),
     keepAwake: appSettings.keepAwake || 'routines', autoResume: appSettings.autoResume !== false, port: PORT_ACTUAL,
-    askFirst: appSettings.askFirst || '', proactive: proactive(), smartModel: smartModelOn(), watchdog: wdMinutes(), reflect: reflectConf(), lastReflectAt: appSettings.lastReflectAt || null, maxParallel: Number(appSettings.maxParallel) || 3, memPressure, lastScanAt: appSettings.lastScanAt || null,
+    askFirst: appSettings.askFirst || '', proactive: proactive(), smartModel: smartModelOn(), learning: learningOn(), watchdog: wdMinutes(), reflect: reflectConf(), lastReflectAt: appSettings.lastReflectAt || null, maxParallel: Number(appSettings.maxParallel) || 3, memPressure, lastScanAt: appSettings.lastScanAt || null,
     slack: { enabled: !!s.enabled, hasBotToken: !!s.botToken, hasAppToken: !!s.appToken, allowedUsers: s.allowedUsers || [], ownerId: s.ownerId || '', ownerName: s.ownerName || '', state: slack.status() },
   };
 }
@@ -1728,7 +1881,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/memory' && req.method === 'GET') {
       const stat = f => { try { return fs.statSync(f).mtimeMs; } catch { return null; } };
       return send(res, 200, { about: readAbout(), aboutPath: ABOUT_FILE, aboutMtime: stat(ABOUT_FILE), shared: SHARED_DIR, facts: readFacts(), factsPath: FACTS_FILE, factsMtime: stat(FACTS_FILE),
-        bots: personas.map(pp => { const f = path.join(personaHome(pp), 'AGENT_NOTES.md'); let t = ''; try { t = fs.readFileSync(f, 'utf8'); } catch {} return { personaId: pp.id, path: f, notes: t, mtime: stat(f) }; }) });
+        bots: personas.map(pp => { const f = path.join(personaHome(pp), 'AGENT_NOTES.md'); let t = ''; try { t = fs.readFileSync(f, 'utf8'); } catch {} return { personaId: pp.id, path: f, notes: t, mtime: stat(f), playbooks: playbookIndex(pp).map(x => ({ title: x.title, when: x.when, path: x.path, mtime: x.mtime })) }; }) });
     }
     if (p === '/api/memory/about' && req.method === 'PUT') {
       const b = await body(req); fs.writeFileSync(ABOUT_FILE, String(b.text || '').slice(0, 100000));
@@ -1818,6 +1971,7 @@ const server = http.createServer(async (req, res) => {
       if (['off', 'routines', 'always'].includes(b.keepAwake)) { appSettings.keepAwake = b.keepAwake; saveSettings(); updateKeepAwake(); }
       if (typeof b.autoResume === 'boolean') { appSettings.autoResume = b.autoResume; saveSettings(); }
       if (typeof b.smartModel === 'boolean') { appSettings.smartModel = b.smartModel; saveSettings(); }
+      if (typeof b.learning === 'boolean') { appSettings.learning = b.learning; saveSettings(); }
       if ([0, 10, 20, 30, 45].includes(Number(b.watchdog)) && b.watchdog !== null && b.watchdog !== '') { appSettings.watchdog = Number(b.watchdog); saveSettings(); }
       if (b.reflect && typeof b.reflect === 'object') { const c = reflectConf(); appSettings.reflect = { enabled: typeof b.reflect.enabled === 'boolean' ? b.reflect.enabled : c.enabled, day: Number.isInteger(b.reflect.day) && b.reflect.day >= 0 && b.reflect.day <= 6 ? b.reflect.day : c.day, time: /^\d{2}:\d{2}$/.test(b.reflect.time) ? b.reflect.time : c.time }; saveSettings(); }
       if ([1, 2, 3, 4, 5, 6, 8].includes(Number(b.maxParallel))) { appSettings.maxParallel = Number(b.maxParallel); saveSettings(); nextSlot(); }
@@ -1913,6 +2067,13 @@ const server = http.createServer(async (req, res) => {
       }
       const a = agents.get(b.agentId);
       if (!a) return send(res, 404, { error: 'unknown agent' });
+      if (op === 'recall') {
+        const hits = recallSearch(b.query, a, b.scope === 'team' ? 'team' : 'mine');
+        logActivity({ kind: 'recall', agentId: a.id, personaId: a.personaId, text: String(b.query || '').slice(0, 200) });
+        if (!hits.length) return send(res, 200, { text: 'Nothing relevant found in past conversations.' + (b.scope === 'team' ? '' : ' (Try scope "team" to search all teammates.)') });
+        return send(res, 200, { text: hits.map(h => `[${new Date(h.ts).toLocaleDateString('he-IL')} · ${h.who}${h.group ? ' · #' + h.group : ''}]\nRequest: ${h.q.replace(/\s+/g, ' ').slice(0, 400)}\nAnswer: ${h.a.replace(/\s+/g, ' ').slice(0, 900) || '(none)'}`).join('\n\n---\n\n') });
+      }
+      if (op === 'follow_up') return send(res, 200, { text: createFollowUp(a, b) });
       if (op === 'ask_teammate') {
         const q = String(b.question || '').trim().slice(0, 5000);
         if (!q) return send(res, 200, { text: 'Empty question.' });

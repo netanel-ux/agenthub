@@ -972,3 +972,7 @@ body.party .bav:nth-child(3n) .face-g,body.party .item:nth-child(3n) .bav .face-
 .score .sc-who{display:inline-flex;align-items:center;gap:8px}
 .score .good{color:#0aac23}.score .bad{color:#eb6263}.score .dim{color:var(--dim)}
 .post .g-foot .hv{opacity:0;transition:opacity .15s}
+
+/* v1.20 — learning */
+.msg.user .learned{margin-top:6px;font-size:12.5px;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:5px 10px;max-width:420px;margin-inline-start:auto}
+.pb-list .trow{width:100%}
