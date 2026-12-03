@@ -88,23 +88,85 @@ function eyesSVG(state) {
   const eye = (cx, side) => `<g class="eye-${side}"><ellipse cx="${cx}" cy="45" rx="${r - 0.8}" ry="${r}" fill="#fff"/><g class="pup"><circle cx="${cx}" cy="45.5" r="${pr}" fill="${INK}"/><circle cx="${cx + 1.6}" cy="43.6" r="${pr * 0.32}" fill="#fff"/></g></g>`;
   return `<g class="lid"><g class="look">${eye(36, 'l')}${eye(64, 'r')}</g></g>`;
 }
+// ---- look & feel (v1.32): face style, colors, theme — chosen on the "עיצוב" page, applied everywhere ----
+const UI_DEF = { face: 'classic', theme: 'night', accent: null, buttons: 'mono', bubble: 'gray', wall: 'none', font: 'heebo', size: 'm', faceColors: 'auto', motion: 'on' };
+function uiConf() { let cached = {}; if (!S.settings?.ui) try { cached = JSON.parse(localStorage.getItem('ui') || '{}'); } catch {} return { ...UI_DEF, ...cached, ...(S.settings?.ui || {}), ...(S.uiPreview || {}) }; }
+const hslHex = (h, sat, l) => { sat /= 100; l /= 100; const k = n => (n + h / 30) % 12, a = sat * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1))); return '#' + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join(''); };
+const hexHue = hex => { const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; if (!d) return 0; let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return Math.round(h * 60 + 360) % 360; };
+const FONTS = { heebo: ['Heebo', 'Heebo:wght@300;400;500;600;700'], rubik: ['Rubik', 'Rubik:wght@400;500;600;700'], assistant: ['Assistant', 'Assistant:wght@400;500;600;700'], varela: ['Varela Round', 'Varela+Round'] };
+function applyUI() {
+  const u = uiConf(), r = document.documentElement;
+  for (const k of ['theme', 'buttons', 'bubble', 'wall', 'motion']) r.dataset[k] = u[k];
+  const acc = u.accent || '#8B5CF6', n = parseInt(acc.slice(1), 16);
+  r.style.setProperty('--acc', acc); r.style.setProperty('--acc-rgb', `${n >> 16 & 255},${n >> 8 & 255},${n & 255}`);
+  const [fam, q] = FONTS[u.font] || FONTS.heebo;
+  if (u.font !== 'heebo' && !document.getElementById('font-' + u.font)) { const l = document.createElement('link'); l.id = 'font-' + u.font; l.rel = 'stylesheet'; l.href = `https://fonts.googleapis.com/css2?family=${q}&display=swap`; document.head.appendChild(l); }
+  r.style.setProperty('--font', `"Inter","${fam}",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif`);
+  let easy = false; try { easy = localStorage.getItem('easy') === '1'; } catch {}
+  r.style.setProperty('--zoom', String(({ s: .92, m: 1, l: 1.1, xl: 1.22 }[u.size] || 1) * (easy ? 1.16 : 1)));
+  if (!S.uiPreview) try { localStorage.setItem('ui', JSON.stringify(S.settings?.ui || u)); } catch {}
+}
+function faceFill(p, h) {
+  if (p?.color) return p.color;
+  const m = uiConf().faceColors;
+  return m === 'pastel' ? `hsl(${h} 62% 80%)` : m === 'vivid' ? `hsl(${h} 80% 58%)` : m === 'mono' ? (uiConf().accent || '#8B5CF6') : `hsl(${h} 52% 64%)`;
+}
+function animeEyes(state, h) {
+  if (state === 'done' || state === 'paused') return eyesSVG(state);
+  const ry = state === 'waiting' ? 13 : state === 'blocked' ? 10.5 : 12, pr = state === 'blocked' ? .75 : 1;
+  const eye = (cx, side) => `<g class="eye-${side}"><ellipse cx="${cx}" cy="50" rx="9.5" ry="${ry}" fill="#fff"/><g class="pup"><ellipse cx="${cx}" cy="51" rx="${7 * pr}" ry="${9.5 * pr}" fill="hsl(${h} 60% 42%)"/><ellipse cx="${cx}" cy="52" rx="${3.6 * pr}" ry="${5.2 * pr}" fill="${INK}"/><ellipse cx="${cx - 2.6}" cy="46.5" rx="2.8" ry="3.4" fill="#fff"/><circle cx="${cx + 2.8}" cy="55" r="1.5" fill="#fff" opacity=".9"/></g><path d="M${cx - 11} ${50 - ry + 3} Q${cx} ${50 - ry - 4} ${cx + 11} ${50 - ry + 2}" stroke="${INK}" stroke-width="3.4" fill="none" stroke-linecap="round"/></g>`;
+  return `<g class="lid"><g class="look">${eye(34, 'l')}${eye(66, 'r')}</g></g>`;
+}
+function toonEyes(state) {
+  if (state === 'done' || state === 'paused') return eyesSVG(state);
+  const ry = state === 'waiting' ? 14 : state === 'blocked' ? 10 : 12.5, pr = state === 'waiting' ? 3.4 : 2.8;
+  const eye = (cx, side) => `<g class="eye-${side}"><ellipse cx="${cx}" cy="45" rx="10.5" ry="${ry}" fill="#fff" stroke="${INK}" stroke-width="2.6"/><g class="pup"><circle cx="${cx + (side === 'l' ? 2 : -2)}" cy="46" r="${pr}" fill="${INK}"/></g>${state === 'blocked' ? `<path d="M${cx - 11} 39 L${cx + 11} 39" stroke="${INK}" stroke-width="2.6"/>` : ''}</g>`;
+  return `<g class="lid"><g class="look">${eye(39.5, 'l')}${eye(60.5, 'r')}</g></g>`;
+}
+function robotEyes(state, glow) {
+  if (state === 'done' || state === 'paused') return eyesSVG(state);
+  const pr = state === 'waiting' ? 5.6 : state === 'blocked' ? 3 : 4.6, hh = state === 'blocked' ? 8 : 14;
+  const eye = (cx, side) => `<g class="eye-${side}"><rect x="${cx - 9}" y="${45 - hh / 2}" width="18" height="${hh}" rx="4" fill="${glow}" opacity=".16"/><g class="pup"><circle cx="${cx}" cy="45" r="${pr}" fill="${glow}"/></g></g>`;
+  return `<g class="lid"><g class="look">${eye(35, 'l')}${eye(65, 'r')}</g></g>`;
+}
+const around = (sc, inner) => `<g transform="translate(50 72) scale(${sc}) translate(-50 -72)">${inner}</g>`;
 function avatarHTML(p, state, size, tip) {
-  const h = hueOf(p?.id || 'general');
+  const fs = uiConf().face;
+  const h = p?.color ? hexHue(p.color) : hueOf(p?.id || 'general'), fill = faceFill(p, h);
   const [b1, b2] = FACE.brows[state] || FACE.brows.idle;
   const extras = state === 'thinking' ? '<g class="dots"><circle cx="80" cy="16" r="3.2" fill="#fff"/><circle cx="88" cy="9" r="4" fill="#fff"/><circle cx="97" cy="2" r="4.8" fill="#fff"/></g>'
     : state === 'working' ? `<path class="sweat" d="M80 24 Q84 31 80 34 Q76 31 80 24Z" fill="#8fd3ff"/>`
     : state === 'paused' ? '<text class="zz" x="74" y="20" font-size="16" font-weight="700" fill="#e3d2ff">z</text>'
-    : state === 'done' ? '<circle cx="25" cy="60" r="5.5" fill="#ff7a90" opacity=".45"/><circle cx="75" cy="60" r="5.5" fill="#ff7a90" opacity=".45"/>' : '';
-  const svg = `<svg viewBox="0 0 100 100" aria-hidden="true"><g class="face-g">
-    <rect x="4" y="4" width="92" height="92" rx="32" fill="hsl(${h} 52% 64%)"/>
+    : state === 'done' && fs !== 'robot' ? '<circle cx="25" cy="60" r="5.5" fill="#ff7a90" opacity=".45"/><circle cx="75" cy="60" r="5.5" fill="#ff7a90" opacity=".45"/>' : '';
+  const brows = sw => `<path class="brow" d="${b1}" stroke="${INK}" stroke-width="${sw}" fill="none" stroke-linecap="round"/><path class="brow" d="${b2}" stroke="${INK}" stroke-width="${sw}" fill="none" stroke-linecap="round"/>`;
+  const mouth = `<g class="m-base">${FACE.mouth[state] || FACE.mouth.idle}</g>${FACE_ALT_MOUTHS}`;
+  let body;
+  if (fs === 'anime') body = `<rect x="4" y="4" width="92" height="92" rx="34" style="fill:${fill}"/>
+    <path d="M5 47 C2 14 22 4 50 4 C78 4 98 14 95 47 L89 31 L82 38 L74 23 L64 35 L54 20 L45 34 L35 22 L25 36 L16 28 Z" fill="hsl(${h} 42% 30%)"/>
+    ${brows(2.6)}<g class="e-base">${animeEyes(state, h)}</g>${FACE_ALT_EYES}
+    <path d="M50.5 62 L49 64.5" stroke="${INK}" stroke-opacity=".45" stroke-width="2" stroke-linecap="round"/>
+    <ellipse cx="22" cy="65" rx="7" ry="3.6" fill="#ff7a90" opacity=".38"/><ellipse cx="78" cy="65" rx="7" ry="3.6" fill="#ff7a90" opacity=".38"/>
+    ${around(.72, mouth)}`;
+  else if (fs === 'toon') body = `<rect x="6" y="6" width="88" height="88" rx="44" style="fill:${fill}" stroke="${INK}" stroke-width="3.6"/>
+    ${brows(4.2)}<g class="e-base">${toonEyes(state)}</g>${FACE_ALT_EYES}
+    <ellipse cx="50" cy="61" rx="6.5" ry="4.8" style="fill:${fill}" stroke="${INK}" stroke-width="2.6"/><ellipse cx="48" cy="59.5" rx="2" ry="1.3" fill="#fff" opacity=".6"/>
+    ${around(1.12, mouth)}`;
+  else if (fs === 'robot') {
+    const glow = `hsl(${h} 95% 68%)`;
+    body = `<path d="M50 5 L50 14" stroke="#9aa3b2" stroke-width="3"/><circle class="ant" cx="50" cy="6" r="4.2" fill="${glow}"/>
+    <rect x="1.5" y="45" width="8" height="18" rx="3" fill="#8b94a3"/><rect x="90.5" y="45" width="8" height="18" rx="3" fill="#8b94a3"/>
+    <rect x="7" y="13" width="86" height="83" rx="20" style="fill:${fill}"/><rect x="7" y="13" width="86" height="83" rx="20" fill="#fff" opacity=".12"/>
+    <rect x="14.5" y="21" width="71" height="67" rx="15" fill="#13151c"/>
+    ${brows(3).replaceAll(INK, glow)}<g class="e-base">${robotEyes(state, glow).replaceAll(INK, glow)}</g>${FACE_ALT_EYES.replaceAll(INK, glow)}
+    ${mouth.replaceAll(INK, glow)}`;
+  } else body = `<rect x="4" y="4" width="92" height="92" rx="32" style="fill:${fill}"/>
     <ellipse cx="38" cy="22" rx="26" ry="11" fill="#fff" opacity=".18"/>
-    <path class="brow" d="${b1}" stroke="${INK}" stroke-width="3.4" fill="none" stroke-linecap="round"/><path class="brow" d="${b2}" stroke="${INK}" stroke-width="3.4" fill="none" stroke-linecap="round"/>
-    <g class="e-base">${eyesSVG(state)}</g>${FACE_ALT_EYES}
+    ${brows(3.4)}<g class="e-base">${eyesSVG(state)}</g>${FACE_ALT_EYES}
     <path d="M50 51 Q53.5 58 51 60.5 Q48.5 61.5 46.5 59.8" stroke="${INK}" stroke-opacity=".55" stroke-width="2.4" fill="none" stroke-linecap="round"/>
-    <g class="m-base">${FACE.mouth[state] || FACE.mouth.idle}</g>${FACE_ALT_MOUTHS}
-    ${extras}</g></svg>`;
+    ${mouth}`;
+  const svg = `<svg viewBox="0 0 100 100" aria-hidden="true"><g class="face-g">${body}${extras}</g></svg>`;
   const ind = state === 'waiting' ? '<span class="ind amber"></span>' : state === 'blocked' ? '<span class="ind red"></span>' : state === 'done' ? '<span class="ind green">✓</span>' : state === 'working' ? '<span class="ind purple"></span>' : '';
-  return `<span class="bav ${state}" style="--s:${size}px" ${tip ? `data-tip="${esc(tip)}"` : ''}>${svg}${p ? `<span class="badge">${esc(p.emoji || '🤖')}</span>` : ''}${ind}</span>`;
+  return `<span class="bav ${state} fs-${fs}" style="--s:${size}px" ${tip ? `data-tip="${esc(tip)}"` : ''}>${svg}${p ? `<span class="badge">${esc(p.emoji || '🤖')}</span>` : ''}${ind}</span>`;
 }
 // Pupils follow the mouse anywhere on the screen.
 const mouse = { x: innerWidth / 2, y: innerHeight / 3 };
@@ -472,7 +534,7 @@ function renderList() {
   const on = S.schedules.filter(s => s.enabled).length;
   const setCnt = (id, n, warn) => { const c = $(id); if (!c) return; c.textContent = n || ''; c.style.display = n ? '' : 'none'; c.classList.toggle('warn', !!warn); };
   setCnt('#schedCnt', on); setCnt('#pendCnt', pc, true); setCnt('#suggCnt', (S.suggestions || []).filter(x => x.status === 'new').length);
-  document.querySelectorAll('.side [data-nav]').forEach(b => b.classList.toggle('on', { home: S.view === 'home', routines: S.view === 'schedules', artifacts: S.view === 'artifacts', activity: S.view === 'activity', memory: S.view === 'memory', settings: S.view === 'settings' }[b.dataset.nav] || false));
+  document.querySelectorAll('.side [data-nav]').forEach(b => b.classList.toggle('on', { home: S.view === 'home', routines: S.view === 'schedules', artifacts: S.view === 'artifacts', activity: S.view === 'activity', memory: S.view === 'memory', settings: S.view === 'settings' || S.view === 'design' }[b.dataset.nav] || false));
   const team = S.personas.length
     ? byRecent(S.personas).map(p => {
         const tasks = S.agents.filter(a => a.personaId === p.id);
@@ -504,6 +566,7 @@ function renderUsage() {
   }).join('');
 }
 function renderSettings() {
+  applyUI();
   $('#loginBtn').style.display = S.settings.isApp ? '' : 'none';
   $('#loginSw').classList.toggle('on', !!S.settings.launchAtLogin);
   const st = S.settings.slack?.state?.status || 'off';
@@ -1050,7 +1113,7 @@ function renderSettingsPage(focus) {
       <button class="set-card" data-set="learning"><b>🧠 למידה אוטומטית</b><span>${S.settings.learning !== false ? 'פעיל — הבוטים לומדים מתיקונים שלך, מעריכות בכרטיסי אישור ומכל משימה מורכבת שהצליחה (פלייבוקים)' : 'כבוי — לומדים רק מ‑👎 ומהסיכום השבועי'}</span></button>
       <button class="set-card" data-set="proactive"><b>💡 הצעות יזומות</b><span>${S.settings.proactive?.enabled ? `פעיל — כל בוקר (א׳–ה׳) ב‑${S.settings.proactive.time} הצוות סורק מיילים, יומן וסלאק ומציע מה לקחת ממך` : 'כבוי — לחץ להפעלה'}</span></button>
       <button class="set-card" data-set="stasks"><b>📋 משימות מסלאק</b><span>${(S.stasks?.conf || {}).enabled === false ? 'כבוי — לחץ להפעלה' : `פעיל — הצ׳ק ליסט של Claude מסלאק מופיע בבית${(S.stasks?.conf || {}).notify !== false ? ', ותשובות הבוטים נשלחות אליך לסלאק' : ''}`}</span></button>
-      <button class="set-card" data-set="easy"><b>🔍 קריאה נוחה</b><span>${document.body.classList.contains('easy') ? 'פעיל — טקסט וכפתורים גדולים יותר' : 'כבוי — לחץ להגדלת הטקסט והכפתורים'}</span></button><button class="set-card" data-set="guide"><b>📖 המדריך למתחילים</b><span>להציג שוב את ההסבר הקצר ואת בדיקת החיבורים</span></button>
+      <button class="set-card" data-set="design"><b>🎨 עיצוב ומראה</b><span>סגנון הפנים של הבוטים, צבעים, רקע, גופן וגודל טקסט</span></button><button class="set-card" data-set="easy"><b>🔍 קריאה נוחה</b><span>${document.body.classList.contains('easy') ? 'פעיל — טקסט וכפתורים גדולים יותר' : 'כבוי — לחץ להגדלת הטקסט והכפתורים'}</span></button><button class="set-card" data-set="guide"><b>📖 המדריך למתחילים</b><span>להציג שוב את ההסבר הקצר ואת בדיקת החיבורים</span></button>
     </div>
     <details class="adv-sec"><summary>⚙️ הגדרות מתקדמות — מודלים, עומס, סלאק, כספת ועוד</summary><div class="set-grid" style="margin:12px 0 8px">
       <button class="set-card" data-set="smart"><b>🎚️ מודל לפי משימה</b><span>${S.settings.smartModel !== false ? 'פעיל — משימה פשוטה רצה על Sonnet (מהיר וחסכוני), מורכבת על Opus' : 'כבוי — כל בוט רץ תמיד על המודל שלו'}</span></button>
@@ -1085,6 +1148,7 @@ function renderSettingsPage(focus) {
     if (k === 'stasks') { const c = S.stasks?.conf || {}; const opt = c.enabled === false ? { enabled: true, notify: true } : c.notify !== false ? { notify: false } : { enabled: false }; try { const r = await api('/api/settings', { method: 'POST', body: { slackTasks: opt } }); S.settings = r.settings; S.stasks = { ...S.stasks, conf: { ...c, ...opt } }; renderSettingsPage(); toast(opt.enabled === false ? 'משימות מסלאק כבויות' : opt.notify === false ? 'המשימות מופיעות בבית, בלי הודעה לסלאק' : 'פעיל + הודעה לסלאק כשבוט מסיים'); } catch (er) { toast(er.message); } }
     if (k === 'learning') { try { const r = await api('/api/settings', { method: 'POST', body: { learning: S.settings.learning === false } }); S.settings = r.settings; renderSettingsPage(); } catch (er) { toast(er.message); } }
     if (k === 'guide') return openOnboarding(0);
+    if (k === 'design') return renderDesign();
     if (k === 'easy') { try { localStorage.setItem('easy', document.body.classList.contains('easy') ? '0' : '1'); } catch {} applyEasy(); return renderSettingsPage(); }
     if (k === 'smart') { try { const r = await api('/api/settings', { method: 'POST', body: { smartModel: S.settings.smartModel === false } }); S.settings = r.settings; renderSettingsPage(); } catch (er) { toast(er.message); } }
     if (k === 'watchdog') { const order = [20, 30, 45, 0, 10], cur = S.settings.watchdog ?? 20, next = order[(order.indexOf(cur) + 1) % order.length]; try { const r = await api('/api/settings', { method: 'POST', body: { watchdog: next } }); S.settings = r.settings; renderSettingsPage(); } catch (er) { toast(er.message); } }
@@ -1094,6 +1158,63 @@ function renderSettingsPage(focus) {
   }));
   if (focus === 'connect') setTimeout(() => $('#connectSec')?.scrollIntoView({ behavior: 'smooth' }), 50);
 }
+
+/* ---------------- design page (v1.32): face style, colors, background, font, size ---------------- */
+const FACE_STYLES = [['classic', 'קלאסי', 'הפנים המוכרות — עגולות ומצוירות'], ['anime', 'אנימה', 'עיניים גדולות ונוצצות, פוני ולחיים סמוקות'], ['toon', 'מצויר', 'קו מתאר עבה, עיניים בולטות ואף עגול'], ['robot', 'רובוט', 'מסך זוהר, אנטנה ואוזניות']];
+const THEMES = [['night', 'לילה', '#0A0A0C', '#18181C'], ['navy', 'חצות כחול', '#060a13', '#131e34'], ['plum', 'שזיף', '#0c0710', '#21152a'], ['forest', 'יער', '#050f0b', '#13261e'], ['light', 'בהיר', '#f4f4f7', '#ffffff']];
+const ACCENTS = ['#8B5CF6', '#3B82F6', '#06B6D4', '#10B981', '#84CC16', '#F59E0B', '#F97316', '#EF4444', '#EC4899', '#A855F7'];
+const WALLS = [['none', 'חלק'], ['dots', 'נקודות'], ['grid', 'משבצות'], ['glow', 'זוהר צבעוני']];
+const FONT_OPTS = [['heebo', 'Heebo'], ['rubik', 'Rubik'], ['assistant', 'Assistant'], ['varela', 'Varela Round']];
+const SIZES = [['s', 'קטן', 13], ['m', 'רגיל', 15], ['l', 'גדול', 17], ['xl', 'ענק', 19]];
+const FACE_COLORS = [['auto', 'צבעוני'], ['pastel', 'פסטל'], ['vivid', 'עז'], ['mono', 'בצבע הראשי']];
+async function setUI(patch) {
+  try { const r = await api('/api/settings', { method: 'POST', body: { ui: patch } }); S.settings = r.settings; applyUI(); const sc = $('#main .scroll')?.scrollTop; renderDesign(); const n = $('#main .scroll'); if (n && sc) n.scrollTop = sc; renderList(); } catch (er) { toast(er.message); }
+}
+function renderDesign() {
+  S.view = 'design'; S.current = null; S.personaView = null; S.channelView = null;
+  const u = uiConf(), bots = S.personas.slice(0, 4);
+  const sample = bots.length ? bots : [{ id: 'demo1', name: 'בוט', emoji: '🤖' }, { id: 'demo2b', name: 'בוט', emoji: '✨' }, { id: 'demo3c', name: 'בוט', emoji: '📊' }];
+  const facesIn = (face, states) => { S.uiPreview = { face }; const h = sample.slice(0, 3).map((p, i) => avatarHTML(p, states[i % states.length], 54)).join(''); S.uiPreview = null; return h; };
+  const opt = (k, v, on, inner, extra = '') => `<button class="ds-opt${on ? ' on' : ''}" data-ui="${k}" data-v="${v}" ${extra}>${inner}</button>`;
+  const p0 = sample[0];
+  $('#main').innerHTML = `<div class="topbar"><button class="icon-btn menu-toggle" id="menuT">${ICON.menu}</button></div><div class="scroll"><div class="page ds-page">
+    <div class="page-head"><h2>🎨 עיצוב ומראה</h2><button class="ghost" data-ui-reset>↺ חזרה לברירת המחדל</button></div>
+    ${pageIntro('design', 'כאן מתאימים את האפליקציה לטעם שלך: איך הבוטים נראים, הצבעים, הרקע והגופן. כל שינוי נשמר מיד ורואים אותו בכל המסכים.')}
+    <div class="ds-preview">
+      <div class="ds-pv-faces">${['idle', 'working', 'done', 'waiting'].map(st => avatarHTML(p0, st, 64)).join('')}</div>
+      <div class="ds-pv-chat"><div class="msg user"><div><div class="bubble" dir="auto">תכין לי סיכום של השבוע 🙏</div></div></div>
+        <div class="ds-pv-bot">${avatarHTML(p0, 'idle', 30)}<div class="bub" dir="auto">בטח! הנה מה שקרה השבוע — 3 דברים חשובים.</div></div>
+        <div class="ds-pv-acts"><button class="primary">כפתור ראשי</button><span class="live-line"><i class="spin p"></i>עובד על זה…</span></div></div>
+    </div>
+
+    <div class="ds-sec"><h3>😊 סגנון הפנים של הבוטים</h3><div class="ds-grid four">${FACE_STYLES.map(([k, n, d]) => opt('face', k, u.face === k, `<div class="ds-faces">${facesIn(k, ['idle', 'done', 'working'])}</div><b>${n}</b><small>${d}</small>`)).join('')}</div></div>
+
+    <div class="ds-sec"><h3>🌗 ערכת צבעים</h3><div class="ds-grid five">${THEMES.map(([k, n, bg, sf]) => opt('theme', k, u.theme === k, `<span class="ds-theme" style="background:${bg}"><i style="background:${sf}"></i><i style="background:${sf};width:40%"></i><em style="background:${u.accent || '#8B5CF6'}"></em></span><b>${n}</b>`)).join('')}</div></div>
+
+    <div class="ds-sec"><h3>🎯 צבע ראשי</h3><div class="ds-sw">${ACCENTS.map(c => `<button class="ds-swatch${(u.accent || '#8B5CF6').toLowerCase() === c.toLowerCase() ? ' on' : ''}" data-ui="accent" data-v="${c}" style="background:${c}" title="${c}"></button>`).join('')}<label class="ds-custom" title="צבע אחר">🎨<input type="color" id="dsAccent" value="${u.accent || '#8B5CF6'}"></label></div>
+      <div class="ds-row"><span>איפה עוד הצבע מופיע:</span>${opt('buttons', u.buttons === 'accent' ? 'mono' : 'accent', u.buttons === 'accent', `${u.buttons === 'accent' ? '✓ ' : ''}בכפתורים`)}${opt('bubble', u.bubble === 'accent' ? 'gray' : 'accent', u.bubble === 'accent', `${u.bubble === 'accent' ? '✓ ' : ''}בהודעות שלי`)}</div></div>
+
+    <div class="ds-sec"><h3>🧑‍🎨 צבעי הפנים</h3><div class="ds-row">${FACE_COLORS.map(([k, n]) => opt('faceColors', k, u.faceColors === k, n)).join('')}</div>
+      ${S.personas.length ? `<div class="ds-bots">${S.personas.map(p => `<label class="ds-bot" title="צבע משלו ל${esc(p.name)}">${avatarHTML(p, 'idle', 34)}<span dir="auto">${esc(p.name)}</span><input type="color" data-bot-color="${p.id}" value="${p.color || hslHex(hueOf(p.id), 52, 64)}">${p.color ? `<button class="mini" data-bot-color-reset="${p.id}" title="חזרה לצבע האוטומטי">↺</button>` : ''}</label>`).join('')}</div><div class="st-label" style="margin-top:6px">לחץ על עיגול הצבע ליד בוט כדי לתת לו צבע משלו.</div>` : ''}</div>
+
+    <div class="ds-sec"><h3>🖼️ רקע לשיחות</h3><div class="ds-grid four">${WALLS.map(([k, n]) => opt('wall', k, u.wall === k, `<span class="ds-wall w-${k}"></span><b>${n}</b>`)).join('')}</div></div>
+
+    <div class="ds-sec"><h3>🔤 גופן</h3><div class="ds-grid four">${FONT_OPTS.map(([k, n]) => opt('font', k, u.font === k, `<span class="ds-font" style="font-family:'${n}',var(--font)">שלום, אני הבוט שלך</span><small>${n}</small>`)).join('')}</div></div>
+
+    <div class="ds-sec"><h3>🔍 גודל טקסט</h3><div class="ds-row">${SIZES.map(([k, n, px]) => opt('size', k, u.size === k, `<span style="font-size:${px}px">א</span> ${n}`)).join('')}</div></div>
+
+    <div class="ds-sec"><h3>✨ תנועה ואנימציות</h3><div class="ds-row">${opt('motion', 'on', u.motion !== 'off', 'פעיל — פנים חיות ותזוזות')}${opt('motion', 'off', u.motion === 'off', 'כבוי — מסך רגוע')}</div></div>
+  </div></div>`;
+  wireTop(); renderList(); history.replaceState(null, '', '#design');
+  for (const k of ['rubik', 'assistant', 'varela']) if (!document.getElementById('font-' + k)) { const l = document.createElement('link'); l.id = 'font-' + k; l.rel = 'stylesheet'; l.href = `https://fonts.googleapis.com/css2?family=${FONTS[k][1]}&display=swap`; document.head.appendChild(l); }
+  const ac = $('#dsAccent'); ac?.addEventListener('input', () => { S.uiPreview = { accent: ac.value }; applyUI(); }); ac?.addEventListener('change', () => { S.uiPreview = null; setUI({ accent: ac.value }); });
+  $('#main').querySelectorAll('[data-bot-color]').forEach(inp => inp.addEventListener('change', async () => { try { const r = await api('/api/personas/' + inp.dataset.botColor, { method: 'PATCH', body: { color: inp.value } }); const i = S.personas.findIndex(x => x.id === r.persona.id); if (i >= 0) S.personas[i] = r.persona; renderDesign(); } catch (er) { toast(er.message); } }));
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest?.('[data-ui]'); if (b && S.view === 'design') return setUI({ [b.dataset.ui]: b.dataset.v });
+  if (e.target.closest?.('[data-ui-reset]')) return setUI({ ...UI_DEF });
+  const rs = e.target.closest?.('[data-bot-color-reset]'); if (rs) { e.preventDefault(); try { const r = await api('/api/personas/' + rs.dataset.botColorReset, { method: 'PATCH', body: { color: '' } }); const i = S.personas.findIndex(x => x.id === r.persona.id); if (i >= 0) S.personas[i] = r.persona; renderDesign(); } catch (er) { toast(er.message); } }
+});
 
 /* ---------------- memory & goals center ---------------- */
 async function renderMemory() {
@@ -1393,7 +1514,7 @@ document.addEventListener('click', e => {
   if (!e.target.closest('.hd-more')) document.querySelectorAll('.hd-menu.open').forEach(m => m.classList.remove('open'));
 });
 // Easy reading: everything a bit bigger (remembered on this computer)
-function applyEasy() { let on = false; try { on = localStorage.getItem('easy') === '1'; } catch {} document.body.classList.toggle('easy', on); return on; }
+function applyEasy() { let on = false; try { on = localStorage.getItem('easy') === '1'; } catch {} document.body.classList.toggle('easy', on); applyUI(); return on; }
 applyEasy();
 // "What I did": a checklist built from the actions of a finished reply (when the bot made no plan)
 function pastVerb(n) {
@@ -2320,6 +2441,7 @@ async function boot(reconnect) {
   else if (h === 'memory') renderMemory();
   else if (h === 'general') renderGeneral();
   else if (h === 'settings') renderSettingsPage();
+  else if (h === 'design') renderDesign();
   else if (h && S.agents.some(a => a.id === h)) openAgent(h);
   else renderHome();
 }

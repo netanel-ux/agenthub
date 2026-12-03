@@ -359,6 +359,7 @@ function normPersona(b, prev = {}) {
   const p = { ...prev };
   if (b.name !== undefined) p.name = String(b.name).trim().slice(0, 60);
   if (b.emoji !== undefined) p.emoji = String(b.emoji).trim().slice(0, 8) || '🤖';
+  if (b.color !== undefined) { if (/^#[0-9a-f]{6}$/i.test(String(b.color))) p.color = String(b.color); else delete p.color; }
   if (b.handle !== undefined) p.handle = String(b.handle).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 30);
   if (b.role !== undefined) p.role = String(b.role).trim().slice(0, 20000);
   if (validModel(b.model)) p.model = b.model;
@@ -1831,7 +1832,7 @@ const slack = createSlackBridge({
 function settings() {
   const s = slackConf();
   return {
-    isApp: !!host(), launchAtLogin: !!host()?.getLoginItem?.(),
+    isApp: !!host(), launchAtLogin: !!host()?.getLoginItem?.(), ui: appSettings.ui || {},
     approvals: appSettings.approvals !== false, sensitiveTools: SENSITIVE_TOOLS, approvalCats: approvalCats(),
     keepAwake: appSettings.keepAwake || 'routines', autoResume: appSettings.autoResume !== false, port: PORT_ACTUAL,
     askFirst: appSettings.askFirst || '', proactive: proactive(), onboarded: appSettings.onboarded ?? personas.length > 0, smartModel: smartModelOn(), learning: learningOn(), watchdog: wdMinutes(), reflect: reflectConf(), lastReflectAt: appSettings.lastReflectAt || null, maxParallel: Number(appSettings.maxParallel) || 3, memPressure, lastScanAt: appSettings.lastScanAt || null,
@@ -2073,6 +2074,12 @@ const server = http.createServer(async (req, res) => {
       if (typeof b.smartModel === 'boolean') { appSettings.smartModel = b.smartModel; saveSettings(); }
       if (typeof b.learning === 'boolean') { appSettings.learning = b.learning; saveSettings(); }
       if (typeof b.onboarded === 'boolean') { appSettings.onboarded = b.onboarded; saveSettings(); }
+      if (b.ui && typeof b.ui === 'object') { // look & feel (v1.32): validated against the allowed values
+        const ok = { face: ['classic', 'anime', 'toon', 'robot'], theme: ['night', 'navy', 'plum', 'forest', 'light'], buttons: ['mono', 'accent'], bubble: ['gray', 'accent'], wall: ['none', 'dots', 'glow', 'grid'], font: ['heebo', 'rubik', 'assistant', 'varela'], size: ['s', 'm', 'l', 'xl'], faceColors: ['auto', 'pastel', 'vivid', 'mono'], motion: ['on', 'off'] };
+        const u = { ...(appSettings.ui || {}) };
+        for (const [k, v] of Object.entries(b.ui)) { if (ok[k]?.includes(v)) u[k] = v; else if (k === 'accent' && (v === null || /^#[0-9a-f]{6}$/i.test(String(v)))) u.accent = v; }
+        appSettings.ui = u; saveSettings(); broadcast({ type: 'settings', settings: settings() });
+      }
       if ([0, 10, 20, 30, 45].includes(Number(b.watchdog)) && b.watchdog !== null && b.watchdog !== '') { appSettings.watchdog = Number(b.watchdog); saveSettings(); }
       if (b.reflect && typeof b.reflect === 'object') { const c = reflectConf(); appSettings.reflect = { enabled: typeof b.reflect.enabled === 'boolean' ? b.reflect.enabled : c.enabled, day: Number.isInteger(b.reflect.day) && b.reflect.day >= 0 && b.reflect.day <= 6 ? b.reflect.day : c.day, time: /^\d{2}:\d{2}$/.test(b.reflect.time) ? b.reflect.time : c.time }; saveSettings(); }
       if ([1, 2, 3, 4, 5, 6, 8].includes(Number(b.maxParallel))) { appSettings.maxParallel = Number(b.maxParallel); saveSettings(); nextSlot(); }
