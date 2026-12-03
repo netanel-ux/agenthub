@@ -1119,10 +1119,10 @@ async function renderMemory() {
       <div class="acts" style="margin-top:10px"><button class="primary" data-mem-save="facts">שמור</button><button class="ghost" data-file="${esc(m.factsPath)}" title="${esc(m.factsPath)}">פתח בעורך</button></div>`;
   } else {
     el.innerHTML = `<div class="hint-line" style="text-align:start;margin:0 0 10px">כל בוט רושם לעצמו מה שלמד: מזהי חשבונות, החלטות, העדפות, תקלות חוזרות. אפשר לתקן, למחוק או להוסיף — הוא יקרא את זה במשימה הבאה.</div>
-      ${m.bots.map(b => { const p = personaOf(b.personaId); if (!p) return ''; return `<details class="mem-bot" ${S.memOpen === p.id ? 'open' : ''}><summary>${personaAvatar(p, 28)}<b dir="auto">${esc(p.name)}</b><span class="st-label">${b.notes ? `${b.notes.split('\n').filter(l => l.trim()).length} שורות · ${fmtWhen(b.mtime)}` : 'עוד ריק'}${(b.playbooks || []).length ? ` · 📘 ${b.playbooks.length}` : ''}</span></summary>
+      ${m.bots.map(b => { const p = personaOf(b.personaId); if (!p) return ''; return `<details class="mem-bot" ${S.memOpen === p.id ? 'open' : ''}><summary>${personaAvatar(p, 28)}<b dir="auto">${esc(p.name)}</b><span class="st-label">${b.notes ? `${b.notes.split('\n').filter(l => l.trim()).length} שורות · ${fmtWhen(b.mtime)}` : 'עוד ריק'}${(b.playbooks || []).length ? ` · 📘 ${b.playbooks.length}` : ''}${(b.diary || []).length ? ` · 🗒️ ${b.diary.length}` : ''}</span></summary>
         <textarea class="inp mem-ta" data-mem-text="${p.id}" dir="auto" style="min-height:220px" placeholder="עוד אין זיכרון — הבוט יכתוב כאן מה שהוא לומד">${esc(b.notes)}</textarea>
         <div class="acts" style="margin-top:8px"><button class="primary" data-mem-save="${p.id}">שמור</button></div>
-        ${(b.playbooks || []).length ? `<div class="pb-list"><div class="st-label" style="margin:12px 0 6px">📘 פלייבוקים — איך הוא עשה דברים בעבר (נכתבים לבד אחרי משימה מורכבת שהצליחה)</div>${b.playbooks.map(x => `<button class="trow" data-file="${esc(x.path)}" title="${esc(x.path)}"><span>📘</span><span class="tt" dir="auto">${esc(x.title)}${x.when ? ` <span class="st-label">— ${esc(x.when)}</span>` : ''}</span><span class="tm">${fmtWhen(x.mtime)}</span></button>`).join('')}</div>` : ''}</details>`; }).join('')}`;
+        ${(b.playbooks || []).length ? `<div class="pb-list"><div class="st-label" style="margin:12px 0 6px">📘 פלייבוקים — איך הוא עשה דברים בעבר (נכתבים לבד אחרי משימה מורכבת שהצליחה)</div>${b.playbooks.map(x => `<button class="trow" data-file="${esc(x.path)}" title="${esc(x.path)}"><span>📘</span><span class="tt" dir="auto">${esc(x.title)}${x.when ? ` <span class="st-label">— ${esc(x.when)}</span>` : ''}</span><span class="tm">${fmtWhen(x.mtime)}</span></button>`).join('')}</div>` : ''}${diaryHTML(b.diary)}</details>`; }).join('')}`;
     el.querySelectorAll('details.mem-bot').forEach(d => d.addEventListener('toggle', () => { if (d.open) S.memOpen = d.querySelector('[data-mem-text]').dataset.memText; }));
   }
 }
@@ -1840,6 +1840,12 @@ function scheduleTextRender(i) {
     const was = nearBottom(); el.innerHTML = md(m.blocks[bi].text); stick(was);
     if (isChat(a)) { heroTalk(); updateHero(); }
   }));
+}
+// v1.30 work diary: what the bot remembers doing lately (it reads the same list before every task)
+function diaryHTML(list) {
+  if (!(list || []).length) return '';
+  const st = { done: '✅', partial: '⏸️', stopped: '⏸️', error: '⚠️' };
+  return `<div class="pb-list"><div class="st-label" style="margin:12px 0 6px">🗒️ יומן עבודה — מה הוא זוכר שעשה לאחרונה (הוא קורא את זה לפני כל משימה, וכך יודע להמשיך מאיפה שעצרתם)</div>${list.map(x => `<button class="trow diary-row" ${S.agents.some(y => y.id === x.agentId) ? `data-open="${x.agentId}"` : ''} title="${esc(x.out || '')}"><span>${st[x.status] || '•'}</span><span class="tt" dir="auto">${esc(x.req)}${x.out ? `<span class="diary-out" dir="auto">${esc(x.out.slice(0, 120))}</span>` : ''}</span><span class="tm">${fmtWhen(x.ts)}</span></button>`).join('')}</div>`;
 }
 async function openAgent(id, preset) {
   $('#app').classList.remove('nav');

@@ -382,10 +382,34 @@ if (!fs.existsSync(ABOUT_FILE)) { // seed from the Chief of Staff's profile, if 
 }
 const readAbout = () => { try { return fs.readFileSync(ABOUT_FILE, 'utf8'); } catch { return ''; } };
 // The "## לקחים" (lessons) section of a bot's notes goes straight into its system prompt, so corrections stick.
+// ---------- work diary (v1.30): every bot remembers what it did recently, like a colleague would ----------
+const DIARY_FILE = path.join(DATA, 'diary.json');
+let diary = readJSON(DIARY_FILE) || {};
+function recordDiary(a, msg, opts, um) {
+  const p = personaById(a.personaId); if (!p) return;
+  const tools = msg.blocks.filter(b => b.type === 'tool').length;
+  const req = String(opts.display || um?.text || '').replace(/\s+/g, ' ').trim();
+  const out = (a.status === 'idle' ? finalText(msg) : msg.error || finalText(msg) || '').replace(/[*#`>|]/g, '').replace(/\s+/g, ' ').trim();
+  const list = (diary[p.id] ||= []);
+  if (opts.via === 'watchdog') { const last = list.findLast(x => x.agentId === a.id); if (last) { last.out = out.slice(0, 220); last.status = 'partial'; writeJSON(DIARY_FILE, diary); } return; }
+  if (!tools && req.length < 14) return; // "thanks", "ok" — not worth remembering
+  const s = a.scheduleId && schedules.find(x => x.id === a.scheduleId);
+  const ch = a.channelId && channels.find(c => c.id === a.channelId);
+  const where = s ? `routine "${s.name}"` : ch ? `group "${ch.name}"` : a.parentId ? `task from ${pName(agents.get(a.parentId)?.personaId)}` : a.source === 'slack' ? 'Slack' : 'chat';
+  list.push({ ts: Date.now(), agentId: a.id, where, req: (s ? s.name : req).slice(0, 160), out: out.slice(0, 220), status: a.status === 'idle' ? 'done' : a.status, tools });
+  if (list.length > 40) list.splice(0, list.length - 40);
+  writeJSON(DIARY_FILE, diary);
+}
+function diaryLines(p, a) {
+  const list = (diary[p.id] || []).filter(x => x.agentId !== a?.id).slice(-8);
+  if (!list.length) return '';
+  const d = t => new Date(t).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return `\n\n# Your work diary — what you did recently (newest last)\n${list.map(x => `- ${d(x.ts)} · ${x.where} · asked: ${x.req}${x.out ? ` → ${x.out}` : ''}${x.status !== 'done' ? ` [${x.status === 'partial' ? 'NOT FINISHED — stopped midway' : 'NOT FINISHED — ' + x.status}]` : ''}`).join('\n')}\nUse it like a person remembers their week: if the user says "like last time", "what happened with…", or the task continues earlier work — build on it (recall gives the full details). If something here is unfinished and relevant, mention it and offer to pick it up. Don't recite the diary unprompted.`;
+}
 function teamLines(p) {
   const others = personas.filter(x => x.id !== p.id);
   if (!others.length) return '';
-  return `\n\n# Your teammates — who to ask (ask_teammate) or hand work to (delegate). Know them like colleagues.\n${others.map(x => { const pb = playbookIndex(x).slice(0, 3).map(y => y.title); const role = String(x.role || '').split('\n').find(l => l.trim())?.replace(/^אתה\s+/, '').slice(0, 140) || ''; return `- ${x.emoji || ''} ${x.name} (@${x.handle || x.id}) — ${role}${pb.length ? ` · experienced in: ${pb.join('; ')}` : ''}`; }).join('\n')}`;
+  return `\n\n# Your teammates — who to ask (ask_teammate) or hand work to (delegate). Know them like colleagues.\n${others.map(x => { const pb = playbookIndex(x).slice(0, 3).map(y => y.title); const role = String(x.role || '').split('\n').find(l => l.trim())?.replace(/^אתה\s+/, '').slice(0, 140) || ''; const busy = [...agents.values()].filter(y => y.personaId === x.id && y.status === 'running' && !y.scan && y.source !== 'reflect').map(y => String(y.title || '').slice(0, 60)); return `- ${x.emoji || ''} ${x.name} (@${x.handle || x.id}) — ${role}${pb.length ? ` · experienced in: ${pb.join('; ')}` : ''}${busy.length ? ` · BUSY right now on: ${busy.join(' | ')}` : ' · free'}`; }).join('\n')}\nA busy teammate can still answer a quick ask_teammate; for a big piece of work, tell the user it may wait for them.`;
 }
 function playbookLines(p) {
   const idx = playbookIndex(p).slice(0, 20);
@@ -423,7 +447,7 @@ function systemPromptFor(a) {
 ${p.role || ''}
 
 You are one of the user's standing agents and you handle every task that belongs to this role.
-Long-term memory: ${notes} — read it at the start of a task if it exists. When you learn something durable (account IDs, preferences, conventions, decisions, recurring issues), add a short line there. Keep it concise.${teamLines(p)}${playbookLines(p)}${lessons ? `\n\n# Lessons you learned (from "## לקחים" in your notes) — follow them\n${lessons}` : ''}
+Long-term memory: ${notes} — read it at the start of a task if it exists. When you learn something durable (account IDs, preferences, conventions, decisions, recurring issues), add a short line there. Keep it concise.${teamLines(p)}${diaryLines(p, a)}${playbookLines(p)}${lessons ? `\n\n# Lessons you learned (from "## לקחים" in your notes) — follow them\n${lessons}` : ''}
 
 # Answer style overrides any "output format" above
 The user's latest instruction: answers in chat (and in Slack/email) are short WhatsApp-style messages, and numbers go to mcp__agent-hub__show_dashboard — never tables or report sections in the chat answer. If your role describes a report/table format, use it only for files you produce (Sheets, docs, reports/ folder) or when the user explicitly asks for that table; the chat answer stays 1–5 short lines.`;
@@ -1266,6 +1290,7 @@ function runTurn(a, prompt, opts = {}) {
       try { host()?.notify?.(/תדריך|brief/i.test(s?.name || '') ? '☀️ התדריך מוכן' : `⏰ ${s?.name || 'שגרה'} ${a.status === 'idle' ? 'הסתיימה' : 'נכשלה'}`, preview(a).slice(0, 120)); } catch {}
     }
     if (deliver && a.status === 'idle' && answerWithData(msg)) deliverResult(a, mi, deliver);
+    if (a.personaId && !a.interrupted && !a.scan && a.source !== 'reflect' && !['reflect', 'scan'].includes(opts.via) && !a.teach) try { recordDiary(a, msg, opts, a.messages[mi - 1]); } catch (e) { console.error('diary', e); }
     if (learningOn() && a.status === 'idle' && a.personaId && !['reflect', 'scan', 'watchdog'].includes(opts.via) && a.source !== 'reflect' && !a.wrapUp && msg.blocks.filter(b => b.type === 'tool').length >= 8)
       distillPlaybook(a, msg, a.messages[mi - 1]?.text || '').catch(e => console.error('playbook', e));
     slack.onTurnDone(a, msg);
@@ -1956,7 +1981,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/memory' && req.method === 'GET') {
       const stat = f => { try { return fs.statSync(f).mtimeMs; } catch { return null; } };
       return send(res, 200, { about: readAbout(), aboutPath: ABOUT_FILE, aboutMtime: stat(ABOUT_FILE), shared: SHARED_DIR, facts: readFacts(), factsPath: FACTS_FILE, factsMtime: stat(FACTS_FILE),
-        bots: personas.map(pp => { const f = path.join(personaHome(pp), 'AGENT_NOTES.md'); let t = ''; try { t = fs.readFileSync(f, 'utf8'); } catch {} return { personaId: pp.id, path: f, notes: t, mtime: stat(f), playbooks: playbookIndex(pp).map(x => ({ title: x.title, when: x.when, path: x.path, mtime: x.mtime })) }; }) });
+        bots: personas.map(pp => { const f = path.join(personaHome(pp), 'AGENT_NOTES.md'); let t = ''; try { t = fs.readFileSync(f, 'utf8'); } catch {} return { personaId: pp.id, path: f, notes: t, mtime: stat(f), playbooks: playbookIndex(pp).map(x => ({ title: x.title, when: x.when, path: x.path, mtime: x.mtime })), diary: (diary[pp.id] || []).slice(-12).reverse() }; }) });
     }
     if (p === '/api/memory/about' && req.method === 'PUT') {
       const b = await body(req); fs.writeFileSync(ABOUT_FILE, String(b.text || '').slice(0, 100000));
