@@ -1134,3 +1134,23 @@ body.easy .bub,body.easy .md{line-height:1.7}
 .ib .ib-open{display:inline-block;margin-top:4px;font-size:12px;color:var(--muted)}
 .ib .ib-open:hover{color:var(--text)}
 .chat-mode .ib .ib-av{display:block}
+
+/* v1.28 — search everything + routing reason */
+.srch{width:min(640px,100%);padding:0;overflow:hidden;align-self:flex-start;margin-top:12vh}
+.srch-in{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line);font-size:16px}
+.srch-in input{flex:1;background:none;border:0;outline:0;color:var(--text);font-size:16px;font-family:inherit}
+.srch-in kbd{font-size:11px;color:var(--dim);border:1px solid var(--line2);border-radius:6px;padding:1px 6px}
+.srch-res{max-height:60vh;overflow:auto;padding:6px}
+.srch-sec{font-size:12px;color:var(--muted);padding:8px 10px 4px}
+.srch-hint{font-size:13px;color:var(--muted);padding:12px 12px 8px}
+.sr{display:flex;gap:10px;align-items:center;width:100%;text-align:start;padding:8px 10px;border-radius:12px}
+.sr:hover,.sr.on{background:var(--surface2)}
+.sr-t{flex:1;min-width:0;display:flex;flex-direction:column}
+.sr-t b{font-weight:600;font-size:14px}
+.sr-t small{color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sr-k{font-size:11.5px;color:var(--dim);flex:none}
+.sr-g{width:24px;height:24px;border-radius:8px;display:grid;place-items:center;background:var(--surface2)}
+.sr mark{background:color-mix(in srgb,#d28e05 35%,transparent);color:var(--text);border-radius:3px;padding:0 1px}
+.msg.user .routed{margin-top:5px;font-size:12px;color:var(--muted);text-align:start;max-width:420px;margin-inline-start:auto}
+.ib-learn{margin-top:4px;font-size:12px;color:var(--muted)}
+.role-old{white-space:pre-wrap;font-size:12.5px;color:var(--muted);max-height:180px;overflow:auto;padding:8px 10px;border:1px solid var(--line);border-radius:10px;margin-top:4px}

@@ -113,6 +113,16 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { step: { type: 'number' }, status: { type: 'string', enum: ['doing', 'done', 'skipped', 'blocked'] }, note: { type: 'string', description: 'Optional: a short result or why' } }, required: ['step', 'status'] },
   },
   {
+    name: 'teammate_feedback',
+    description: "Give a teammate feedback on their work, like a good colleague. kind 'fix': what was wrong or missing and what it should have been — it becomes a lesson in their memory. kind 'praise': what was especially good. Be specific and short.",
+    inputSchema: { type: 'object', properties: { agent: { type: 'string', description: 'Handle or name of the teammate' }, kind: { type: 'string', enum: ['fix', 'praise'] }, feedback: { type: 'string' } }, required: ['agent', 'kind', 'feedback'] },
+  },
+  {
+    name: 'propose_role_update',
+    description: "Propose a sharper role definition for yourself (agent: \"me\") or a teammate, when the current one causes repeated mistakes or confusion (unclear scope, missing rules, the user keeps correcting the same thing). Send the FULL new role text, keeping what works and adding what was learned, plus why. The user reviews, can edit, and approves on a card; you don't wait.",
+    inputSchema: { type: 'object', properties: { agent: { type: 'string', description: '"me" or a teammate handle/name' }, role: { type: 'string', description: 'The complete new role text' }, why: { type: 'string', description: 'What problem this fixes, with examples' } }, required: ['agent', 'role', 'why'] },
+  },
+  {
     name: 'teach_status',
     description: 'Teach-a-Workflow mode only: returns {done, minutes, newNotesFromUser}. Call it every observation round while the user demonstrates a process in Chrome.',
     inputSchema: { type: 'object', properties: {} },
@@ -219,6 +229,8 @@ async function call(name, args = {}) {
     case 'follow_up': return (await hub('follow_up', args)).text;
     case 'task_plan': return (await hub('task_plan', args)).text;
     case 'task_step': return (await hub('task_step', args)).text;
+    case 'teammate_feedback': return (await hub('teammate_feedback', args)).text;
+    case 'propose_role_update': return (await hub('propose_role_update', args)).text;
     case 'ask_teammate': return (await hubWait('ask_teammate', args)).text;
     case 'teach_status': return (await hub('teach', {})).text;
     case 'suggest': return (await hub('suggest', args)).text;

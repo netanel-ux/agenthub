@@ -19,7 +19,7 @@ function actText(a) {
   if (!a) return '';
   if (a.paused) return 'מושהה — אתה בשליטה';
   const pend = S.pending.find(p => p.agentId === a.id);
-  if (pend) return pend.kind === 'question' ? 'שואל: ' + pend.question : 'ממתין לאישור: ' + actionLabel(pend.tool_name);
+  if (pend) return pend.kind === 'question' ? 'שואל: ' + pend.question : pend.kind === 'role' ? '✏️ מחכה שתאשר שינוי תפקיד' : pend.kind === 'proposal' ? '🧭 מציע בוט חדש — מחכה לך' : pend.kind === 'routine' ? '⏰ מציע שגרה — מחכה לך' : 'ממתין לאישור: ' + actionLabel(pend.tool_name);
   const x = a.act;
   if (!x) return a.status === 'running' ? 'מתחיל…' : '';
   if (x.kind === 'queued') return `ממתין לתור (${x.pos}) — שומר על הזיכרון של המחשב`;
@@ -208,6 +208,15 @@ function pendingCardHTML(it) {
       <textarea class="inp" data-f="prompt" dir="auto" style="min-height:90px">${esc(x.prompt || '')}</textarea>
       <div class="acts"><button class="approve" data-allow>צור שגרה</button><button class="ghost" data-deny>לא עכשיו</button><input class="inp" data-reason placeholder="הערה (לא חובה)" dir="auto" style="flex:1;min-width:160px"></div></div>`;
   }
+  if (it.kind === 'role') {
+    const x = it.input || {}, t = personaOf(x.personaId), self = x.personaId === it.personaId;
+    return `<div class="pcard q" data-pend="${it.id}"><div class="ph">${p ? avatarHTML(p, 'waiting', 30) : ''}<div class="t"><b>${esc(who)} מציע ${self ? 'לחדד את התפקיד שלו' : `לחדד את התפקיד של ${esc(t?.name || 'בוט')}`}</b><span>${fmtWhen(it.createdAt)}</span></div></div>
+      ${it.question ? `<div class="q-text md" dir="auto">💡 ${md(it.question)}</div>` : ''}
+      <div class="st-label" style="margin:6px 0 4px">התפקיד החדש (אפשר לערוך לפני שמאשרים):</div>
+      <textarea class="inp" data-f="role" dir="auto" style="min-height:170px">${esc(x.role || '')}</textarea>
+      <details style="margin-top:6px"><summary class="st-label" style="cursor:pointer">התפקיד הנוכחי</summary><div class="role-old" dir="auto">${esc(x.old || '')}</div></details>
+      <div class="acts"><button class="approve" data-allow>עדכן את התפקיד</button><button class="ghost" data-deny>לא עכשיו</button><input class="inp" data-reason placeholder="למה לא / מה לשנות (לא חובה)" dir="auto" style="flex:1;min-width:160px"></div></div>`;
+  }
   if (it.kind === 'proposal') {
     const x = it.input || {};
     return `<div class="pcard q" data-pend="${it.id}"><div class="ph">${p ? avatarHTML(p, 'waiting', 30) : avatarHTML(null, 'waiting', 30)}<div class="t"><b>${esc(who)} מציע בוט חדש לצוות</b><span>${fmtWhen(it.createdAt)}</span></div></div>
@@ -258,6 +267,11 @@ async function submitPending(card, kind) {
       const upd = { name: v('name'), prompt: v('prompt'), freq: { ...(it.input.freq || {}), ...(v('time') ? { time: v('time') } : {}) } };
       card.style.opacity = .5;
       try { await api('/api/pending/' + id, { method: 'POST', body: { decision: 'allow', updatedInput: upd } }); toast(`⏰ השגרה "${upd.name}" נוצרה`); } catch (e) { toast(e.message); card.style.opacity = 1; }
+      return;
+    }
+    if (it.kind === 'role') {
+      card.style.opacity = .5;
+      try { await api('/api/pending/' + id, { method: 'POST', body: { decision: 'allow', updatedInput: { role: card.querySelector('[data-f="role"]').value.trim() } } }); toast('✓ התפקיד עודכן — מהמשימה הבאה'); } catch (e) { toast(e.message); card.style.opacity = 1; }
       return;
     }
     if (it.kind === 'proposal') {
@@ -367,8 +381,17 @@ function ibMsg(dir, from, to, label, body, extra = '') {
 }
 function interbotHTML(m, a) {
   const me = personaOf(a.personaId);
-  return m.blocks.filter(b => b.type === 'tool' && /agent-hub__(delegate|ask_teammate)$/.test(b.name)).map(b => {
-    const ask = /ask_teammate$/.test(b.name), inp = b.input || {};
+  return m.blocks.filter(b => b.type === 'tool' && /agent-hub__(delegate|ask_teammate|teammate_feedback|propose_role_update)$/.test(b.name)).map(b => {
+    const inp = b.input || {};
+    if (/teammate_feedback$/.test(b.name)) {
+      const t = findPer(inp.agent), learned = (String(b.result || '').match(/recorded the lesson: "([^"]+)"/) || [])[1];
+      return ibMsg('out', me, t?.name || inp.agent || 'עמית', inp.kind === 'praise' ? '👏 מחמאה' : '💬 משוב', `<div class="md">${md(inp.feedback || '')}</div>`, learned ? `<div class="ib-learn">🧠 ${esc(t?.name || 'העמית')} למד: ${esc(learned)}</div>` : '');
+    }
+    if (/propose_role_update$/.test(b.name)) {
+      const t = /^(me|self|אני)$/i.test(String(inp.agent || '')) ? me : findPer(inp.agent);
+      return ibMsg('out', me, 'לך', '✏️ הצעה לתפקיד', `<div class="md">${md(`מציע לחדד את התפקיד של ${t?.name || 'בוט'}${inp.why ? ' — ' + inp.why : ''}`)}</div>`, '<div class="ib-learn">הכרטיס מחכה לאישור שלך ב"צריך אותך"</div>');
+    }
+    const ask = /ask_teammate$/.test(b.name);
     const all = ask && /^(all|everyone|group|team|כולם|הקבוצה|כל הקבוצה)$/i.test(String(inp.agent || '').trim());
     const tp = all ? null : findPer(inp.agent), toName = all ? 'כל הצוות' : (tp?.name || inp.agent || 'עמית');
     let html = ibMsg('out', me, toName, ask ? '🤔 שאלה' : '🤝 משימה', `<div class="md">${md(ask ? inp.question : inp.task)}</div>`);
@@ -404,7 +427,7 @@ function md(text) {
 
 /* ---------------- tools ---------------- */
 const CHROME_ACTIONS = { navigate: 'ניווט', computer: 'פעולה בדף', browser_batch: 'רצף פעולות', tabs_create_mcp: 'טאב חדש', tabs_close_mcp: 'סגירת טאב', tabs_context_mcp: 'טאבים', read_page: 'קריאת דף', get_page_text: 'קריאת טקסט', find: 'חיפוש בדף', form_input: 'מילוי טופס', javascript_tool: 'הרצת JS', file_upload: 'העלאת קובץ', resize_window: 'שינוי גודל', list_connected_browsers: 'דפדפנים מחוברים', select_browser: 'בחירת דפדפן', switch_browser: 'החלפת דפדפן', read_console_messages: 'קונסול', read_network_requests: 'בקשות רשת', gif_creator: 'הקלטת GIF', upload_image: 'העלאת תמונה' };
-const HUB_TOOLS = { show_dashboard: '📊 דשבורד',  delegate: '🤝 העברה לעמית', ask_human: '❓ שאלה אליך', list_agents: '👥 רשימת הצוות', save_skill: '💡 שמירת מיומנות', vault_get: '🔐 כספת', hub_activity: '📋 פעילות הצוות', propose_agent: '🧭 הצעת בוט', propose_routine: '⏰ הצעת שגרה', teach_status: '🎓 צופה בך', group_assign: '🤝 העברה בקבוצה', group_post: '📣 עדכון לקבוצה', ask_teammate: '🤔 התייעצות עם עמית', recall: '🧠 חיפוש בשיחות קודמות', follow_up: '🔁 קביעת מעקב', task_plan: '📋 תוכנית', task_step: '✔️ התקדמות בתוכנית' };
+const HUB_TOOLS = { show_dashboard: '📊 דשבורד',  delegate: '🤝 העברה לעמית', ask_human: '❓ שאלה אליך', list_agents: '👥 רשימת הצוות', save_skill: '💡 שמירת מיומנות', vault_get: '🔐 כספת', hub_activity: '📋 פעילות הצוות', propose_agent: '🧭 הצעת בוט', propose_routine: '⏰ הצעת שגרה', teach_status: '🎓 צופה בך', group_assign: '🤝 העברה בקבוצה', group_post: '📣 עדכון לקבוצה', ask_teammate: '🤔 התייעצות עם עמית', recall: '🧠 חיפוש בשיחות קודמות', follow_up: '🔁 קביעת מעקב', task_plan: '📋 תוכנית', task_step: '✔️ התקדמות בתוכנית', teammate_feedback: '💬 משוב לעמית', propose_role_update: '✏️ הצעה לשיפור תפקיד' };
 function toolName(n) {
   if (n.startsWith('mcp__agent-hub__')) return HUB_TOOLS[n.split('__').pop()] || n.split('__').pop();
   if (n.startsWith('mcp__claude-in-chrome__')) { const act = n.split('__').pop(); return '🌐 Chrome · ' + (CHROME_ACTIONS[act] || act); }
@@ -648,7 +671,7 @@ function wireComposer() {
         draft().deliver = { email: '', slack: '' }; S.attach[ak] = [];
         upsertSummary(agent);
         openAgent(agent.id, agent);
-        if (agent.routed) { const p = personaOf(agent.personaId); toast(p ? `הועבר ל${p.emoji || ''} ${p.name}` : 'הועבר לבוט כללי'); }
+        if (agent.routed) { const p = personaOf(agent.personaId); toast(`${p ? `נשלח ל${p.name}` : 'נשלח לבוט כללי'}${agent.routed.why ? ' — ' + agent.routed.why : ''}`); }
         if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
       }
     } catch (err) { toast(err.message); restore(); const sb = $('#sendBtn'); if (sb) { sb.disabled = false; sb.innerHTML = ICON.send; } }
@@ -1122,9 +1145,9 @@ function renderGoals() {
 const ACT = {
   done: ['✅', 'סיים'], error: ['❌', 'נכשל'], stopped: ['⏹', 'נעצר'], action: ['⚡', 'פעולה'], approval: ['✋', 'אישור'], answer: ['❓', 'תשובה שלך'],
   delivery: ['📤', 'שליחת תוצאה'], routine: ['⏰', 'שגרה'], event: ['⚡', 'אירוע'], missed: ['⏰', 'שגרה הוחמצה'], handoff: ['🤝', 'העברה'], resume: ['↻', 'המשך אוטומטי'],
-  skill: ['💡', 'מיומנות'], vault: ['🔐', 'כספת'], 'group-reset': ['↺', 'שיחה חדשה בקבוצה'], scan: ['🔎', 'סריקה יזומה'], suggestion: ['💡', 'קיבלת הצעה'], goal: ['🎯', 'התקדמות ביעד'], memory: ['🧠', 'זיכרון'], consult: ['🤔', 'התייעצות'], review: ['🔍', 'ביקורת עמיתים'], feedback: ['👍', 'משוב שלך'], watchdog: ['⏱', 'השומר עצר'], reflect: ['🪞', 'סיכום שבועי'], learn: ['🧠', 'למד לקח'], playbook: ['📘', 'פלייבוק'], followup: ['🔁', 'מעקב נקבע'], recall: ['🔎', 'חיפוש בזיכרון'],
+  skill: ['💡', 'מיומנות'], vault: ['🔐', 'כספת'], 'group-reset': ['↺', 'שיחה חדשה בקבוצה'], scan: ['🔎', 'סריקה יזומה'], suggestion: ['💡', 'קיבלת הצעה'], goal: ['🎯', 'התקדמות ביעד'], memory: ['🧠', 'זיכרון'], consult: ['🤔', 'התייעצות'], review: ['🔍', 'ביקורת עמיתים'], feedback: ['👍', 'משוב שלך'], watchdog: ['⏱', 'השומר עצר'], reflect: ['🪞', 'סיכום שבועי'], learn: ['🧠', 'למד לקח'], playbook: ['📘', 'פלייבוק'], followup: ['🔁', 'מעקב נקבע'], recall: ['🔎', 'חיפוש בזיכרון'], peerfb: ['💬', 'משוב בין בוטים'],
 };
-const ACT_FILTERS = { all: ['הכל', null], actions: ['פעולות בעולם', ['action', 'delivery']], decisions: ['אישורים והחלטות', ['approval', 'answer']], routines: ['שגרות ואירועים', ['routine', 'event', 'missed']], tasks: ['משימות', ['done', 'error', 'stopped', 'resume']], learning: ['למידה וצוות', ['consult', 'review', 'feedback', 'watchdog', 'reflect', 'memory', 'learn', 'playbook', 'followup']], problems: ['בעיות', null] };
+const ACT_FILTERS = { all: ['הכל', null], actions: ['פעולות בעולם', ['action', 'delivery']], decisions: ['אישורים והחלטות', ['approval', 'answer']], routines: ['שגרות ואירועים', ['routine', 'event', 'missed']], tasks: ['משימות', ['done', 'error', 'stopped', 'resume']], learning: ['למידה וצוות', ['consult', 'review', 'feedback', 'watchdog', 'reflect', 'memory', 'learn', 'playbook', 'followup', 'peerfb']], problems: ['בעיות', null] };
 function actRow(x) {
   const [icon, label] = ACT[x.kind] || ['•', x.kind];
   const p = personaOf(x.personaId), to = personaOf(x.to);
@@ -1376,7 +1399,7 @@ applyEasy();
 function pastVerb(n) {
   const v = verbOf(n);
   if (/טוען כלים|בונה תוכנית|מתקדם בתוכנית/.test(v)) return null;
-  return v.replace('קורא', 'קרא').replace('עורך', 'ערך').replace('מחפש', 'חיפש').replace('עובד', 'עבד').replace('בודק', 'בדק').replace('מעביר', 'העביר').replace('מריץ', 'הריץ').replace('שואל', 'שאל').replace('מכין', 'הכין').replace('מתייעץ', 'התייעץ').replace('מעדכן', 'עדכן').replace('גולש', 'גלש').replace('משתמש', 'השתמש').replace('קובע לעצמו', 'קבע לעצמו').replace('מפעיל', 'הפעיל').replace('נזכר', 'נזכר').replace(/…$/, '');
+  return v.replace('קורא', 'קרא').replace('עורך', 'ערך').replace('מחפש', 'חיפש').replace('עובד', 'עבד').replace('בודק', 'בדק').replace('מעביר', 'העביר').replace('מריץ', 'הריץ').replace('שואל', 'שאל').replace('מכין', 'הכין').replace('מתייעץ', 'התייעץ').replace('מעדכן', 'עדכן').replace('גולש', 'גלש').replace('משתמש', 'השתמש').replace('קובע לעצמו', 'קבע לעצמו').replace('מפעיל', 'הפעיל').replace('נזכר', 'נזכר').replace('נותן משוב', 'נתן משוב').replace('מציע לשפר', 'הציע לשפר').replace(/…$/, '');
 }
 function didHTML(m) {
   const tools = m.blocks.filter(b => b.type === 'tool');
@@ -1410,7 +1433,10 @@ function fbHTML(aid, m) {
 function msgHTML(m, i, a) {
   if (m.role === 'user') {
     const dl = hasDeliver(m.deliver) ? ` · ${ICON.mail.replace('<svg', '<svg width="11" height="11" style="vertical-align:-1px"')} ${esc(deliverLabel(m.deliver))}` : '';
-    return `<div class="msg user" data-i="${i}"><div><div class="bubble" dir="auto">${esc(m.text)}</div>${m.learned ? `<div class="learned" dir="auto" title="נשמר כלקח בזיכרון של הבוט">🧠 למדתי: ${esc(m.learned)}</div>` : ''}${m.files?.length ? `<div class="ufiles">${m.files.map(f => `<button data-file="${esc(f.path)}" title="${esc(f.path)}">📎 ${esc(f.name)}</button>`).join('')}</div>` : ''}<div class="meta">${m.via === 'resume' ? '↻ המשך אוטומטי · ' : ''}${m.via === 'group' ? '🤝 מהקבוצה · ' : ''}${m.via === 'slack' || (i === 0 && a.source === 'slack') ? 'מסלאק · ' : ''}${m.ts ? fmtClock(m.ts) : ''}${dl}</div></div></div>`;
+    const firstU = a.routed && a.messages.findIndex(x => x.role === 'user') === i;
+    const rp = firstU && personaOf(a.personaId);
+    const routedLine = firstU ? `<div class="routed" dir="auto">✨ ${rp ? `נשלח ל${esc(rp.name)}` : 'נשלח לבוט כללי'}${a.routed.how === 'prefix' ? ' — כי פנית אליו בשם' : a.routed.why ? ` — ${esc(a.routed.why)}` : ''}</div>` : '';
+    return `<div class="msg user" data-i="${i}"><div><div class="bubble" dir="auto">${esc(m.text)}</div>${routedLine}${m.learned ? `<div class="learned" dir="auto" title="נשמר כלקח בזיכרון של הבוט">🧠 למדתי: ${esc(m.learned)}</div>` : ''}${m.files?.length ? `<div class="ufiles">${m.files.map(f => `<button data-file="${esc(f.path)}" title="${esc(f.path)}">📎 ${esc(f.name)}</button>`).join('')}</div>` : ''}<div class="meta">${m.via === 'resume' ? '↻ המשך אוטומטי · ' : ''}${m.via === 'group' ? '🤝 מהקבוצה · ' : ''}${m.via === 'slack' || (i === 0 && a.source === 'slack') ? 'מסלאק · ' : ''}${m.ts ? fmtClock(m.ts) : ''}${dl}</div></div></div>`;
   }
   const isLast = i === a.messages.length - 1, running = isLast && a.status === 'running';
   // Chat layout: work (tool calls + progress notes) collapses into one quiet line; the answer is a message bubble.
@@ -1465,7 +1491,7 @@ function verbOf(n) {
   if (/^(Read|Grep|Glob|LS)$/.test(n)) return '📖 קורא קבצים'; if (WRITE_TOOLS.test(n)) return '✏️ עורך קבצים';
   if (/^Web(Search|Fetch)$/.test(n)) return '🔎 מחפש ברשת'; if (/Gmail/.test(n)) return '📧 עובד ב‑Gmail'; if (/Slack/.test(n)) return '💬 עובד בסלאק';
   if (/Calendar/.test(n)) return '📅 בודק ביומן'; if (/Drive|Sheets|Docs/.test(n)) return '📁 עובד ב‑Drive'; if (/agent-hub__delegate/.test(n)) return '🤝 מעביר לעמית';
-  if (/group_assign/.test(n)) return '🤝 מעביר משימה בקבוצה'; if (/group_post/.test(n)) return '📣 מעדכן את הקבוצה'; if (/ask_teammate/.test(n)) return '🤔 מתייעץ עם עמית'; if (/agent-hub__recall/.test(n)) return '🧠 נזכר בשיחות קודמות'; if (/follow_up/.test(n)) return '🔁 קובע לעצמו מעקב'; if (/task_plan/.test(n)) return '📋 בונה תוכנית'; if (/task_step/.test(n)) return '✔️ מתקדם בתוכנית';
+  if (/group_assign/.test(n)) return '🤝 מעביר משימה בקבוצה'; if (/group_post/.test(n)) return '📣 מעדכן את הקבוצה'; if (/ask_teammate/.test(n)) return '🤔 מתייעץ עם עמית'; if (/agent-hub__recall/.test(n)) return '🧠 נזכר בשיחות קודמות'; if (/follow_up/.test(n)) return '🔁 קובע לעצמו מעקב'; if (/task_plan/.test(n)) return '📋 בונה תוכנית'; if (/task_step/.test(n)) return '✔️ מתקדם בתוכנית'; if (/teammate_feedback/.test(n)) return '💬 נותן משוב לעמית'; if (/propose_role_update/.test(n)) return '✏️ מציע לשפר תפקיד';
   if (/ask_human/.test(n)) return '❓ שואל אותך'; if (/teach_status/.test(n)) return '🎓 צופה בך'; if (n === 'ToolSearch') return '🧰 טוען כלים'; if (/^(Task|Agent)$/.test(n)) return '🤖 מפעיל תת‑בוט';
   if (/show_dashboard/.test(n)) return '📊 מכין דשבורד'; if (n === 'Skill') return '💡 משתמש במיומנות'; if (n.startsWith('mcp__')) return '🔌 עובד עם ' + n.split('__')[1].replace(/^claude_ai_/, '').replace(/_/g, ' ');
   return '⚙️ ' + n;
@@ -2234,7 +2260,8 @@ $('#list').addEventListener('click', async e => {
   const it = e.target.closest('.item[data-id]'); if (it) openAgent(it.dataset.id);
 });
 document.addEventListener('keydown', e => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); renderHome(); }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openSearch(); }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); renderHome(); setTimeout(() => $('#input')?.focus(), 50); }
   if (e.key === 'Escape') { closePops(); document.querySelectorAll('.modal-bg.open').forEach(m => m.classList.remove('open')); $('#app').classList.remove('nav'); }
 });
 
@@ -2336,3 +2363,43 @@ document.addEventListener('click', async e => {
     renderList(); onb.step = 3; return renderOnb();
   }
 });
+
+/* ---------------- search everything (⌘K) ---------------- */
+function openSearch() {
+  if (!$('#searchModal')) {
+    document.body.insertAdjacentHTML('beforeend', `<div class="modal-bg" id="searchModal"><div class="modal srch"><div class="srch-in">🔍<input id="srchQ" dir="auto" placeholder="חיפוש בכל השיחות, הבוטים והקבוצות…" autocomplete="off"><kbd>Esc</kbd></div><div id="srchRes" class="srch-res"></div></div></div>`);
+    const m = $('#searchModal');
+    m.addEventListener('click', e => { if (e.target === m) m.classList.remove('open'); });
+    let tm = null;
+    $('#srchQ').addEventListener('input', () => { clearTimeout(tm); tm = setTimeout(runSearch, 180); });
+    $('#srchQ').addEventListener('keydown', e => {
+      if (e.key === 'Escape') m.classList.remove('open');
+      const items = [...document.querySelectorAll('#srchRes [data-sr]')]; if (!items.length) return;
+      const cur = items.findIndex(x => x.classList.contains('on'));
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = (cur + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; items.forEach((x, i) => x.classList.toggle('on', i === n)); items[n].scrollIntoView({ block: 'nearest' }); }
+      if (e.key === 'Enter') { e.preventDefault(); (items[cur] || items[0]).click(); }
+    });
+    $('#srchRes').addEventListener('click', e => {
+      const b = e.target.closest('[data-sr]'); if (!b) return;
+      m.classList.remove('open');
+      const [k, id] = b.dataset.sr.split(':');
+      if (k === 'p') openBotChat(id); else if (k === 'c') renderChannel(id); else openAgent(id);
+    });
+  }
+  $('#searchModal').classList.add('open');
+  const q = $('#srchQ'); q.value = ''; $('#srchRes').innerHTML = searchHint(); setTimeout(() => q.focus(), 30);
+}
+function searchHint() { return `<div class="srch-hint">אפשר לחפש מילה, שם של קמפיין, לקוח, מספר — כל מה שנאמר בשיחות עם הבוטים.</div>${byRecent(S.personas).slice(0, 4).map(p => `<button data-sr="p:${p.id}" class="sr">${personaAvatar(p, 24)}<span class="sr-t" dir="auto"><b>${esc(p.name)}</b><small>${esc(roleLine(p))}</small></span></button>`).join('')}`; }
+async function runSearch() {
+  const q = $('#srchQ')?.value.trim() || '';
+  const el = $('#srchRes'); if (!el) return;
+  if (q.length < 2) { el.innerHTML = searchHint(); return; }
+  let r; try { r = await api('/api/search?q=' + encodeURIComponent(q)); } catch (er) { el.innerHTML = `<div class="srch-hint">${esc(er.message)}</div>`; return; }
+  if (($('#srchQ')?.value.trim() || '') !== q) return;
+  const mark = t => { let h = esc(t); for (const w of [q, ...q.split(/\s+/)].filter(x => x.length >= 2)) h = h.replace(new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), x => `<mark>${x}</mark>`); return h; };
+  const bots = r.bots.map(personaOf).filter(Boolean).map(p => `<button data-sr="p:${p.id}" class="sr">${personaAvatar(p, 24)}<span class="sr-t" dir="auto"><b>${mark(p.name)}</b><small>${esc(roleLine(p))}</small></span><span class="sr-k">בוט</span></button>`).join('');
+  const hits = r.hits.map(h => { const p = personaOf(h.personaId), ch = h.channelId && S.channels.find(c => c.id === h.channelId); const key = !h.agentId ? `c:${h.channelId}` : `a:${h.agentId}`;
+    return `<button data-sr="${key}" class="sr">${p ? personaAvatar(p, 24) : '<span class="sr-g">#</span>'}<span class="sr-t" dir="auto"><b>${esc(p ? p.name : ch ? '#' + ch.name : h.title)}${ch && p ? ` <small style="display:inline">· #${esc(ch.name)}</small>` : ''}</b><small>${h.who === 'user' ? 'אתה: ' : ''}${mark(h.snippet)}</small></span><span class="sr-k">${fmtWhen(h.ts)}</span></button>`; }).join('');
+  el.innerHTML = (bots ? `<div class="srch-sec">בוטים</div>${bots}` : '') + (hits ? `<div class="srch-sec">בשיחות</div>${hits}` : '') || `<div class="srch-hint">לא נמצא כלום עבור "${esc(q)}".</div>`;
+  el.querySelector('[data-sr]')?.classList.add('on');
+}

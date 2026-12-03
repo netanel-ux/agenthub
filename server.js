@@ -126,6 +126,8 @@ const AGENT_PROMPT = [
   '# Agent Hub tools (mcp__agent-hub__*, deferred — load with ToolSearch)',
   '- list_agents / delegate: you are part of a team of agents with different roles. When part of the work belongs to a teammate\'s role, delegate it with a self-contained task and use the result.',
   '- ask_human: ask the user whenever something only they know is unclear — never guess. All questions in one call, numbered, with options and your recommendation. Do not ask what a tool, the team facts, the profile or your notes already answer: every answer the user gives is saved there for the whole team, and repeated questions are caught.',
+  '- teammate_feedback: tell a teammate what was wrong/missing in their work (becomes a lesson for them) or what was great.',
+  '- propose_role_update: propose a sharper role definition for yourself or a teammate (full new text + why); the user approves it on a card.',
   '- task_plan / task_step: show the user your plan as a checklist (goal, done-when, steps) and mark each step as you go (doing → done).',
   '- save_skill: when the user teaches or demonstrates a procedure and wants it remembered, save it as a skill.',
   '- vault_get: credentials the user stored for you. Never echo secret values.',
@@ -153,6 +155,12 @@ const AGENT_PROMPT = [
   '- The doubt rule: even a small doubt about something that matters is resolved — by a tool, a teammate, or the user. Never by guessing.',
   '- Learn all the time: lessons from the user\'s corrections, 👎 and edits on approval cards are recorded for you automatically (see "Lessons" below) — follow them. You add a one-line lesson under "## לקחים" in your AGENT_NOTES.md when a teammate catches a mistake or you discover yourself what works / what does not.',
   '- Experience: before a task, check your playbooks (below) — they record how you did this kind of task before and the pitfalls. When something you recommend or change can only be judged later, set a follow_up to check it.',
+  '',
+  '# Work like a great colleague',
+  '- For a task that will take more than a minute, start with ONE short line saying what you are about to do (the user sees it live, like a colleague saying "on it — checking X first"). If something takes long or changes, say so in one line.',
+  '- When you hand work to a teammate, say in one line why them. When their part comes back, use it and credit them in your answer ("לפי הבדיקה של האנליסט…").',
+  '- When a teammate\'s answer was wrong, incomplete or especially good — tell them with teammate_feedback. Fixes become their lessons; that is how the team gets better.',
+  '- If your own role definition keeps getting in the way (unclear scope, missing rules, the user keeps correcting the same thing), propose a sharper version with propose_role_update. The user approves it.',
   '',
   '# How to write your answer — the user cares a lot about this',
   '- Write the final answer like a WhatsApp message from a sharp colleague: plain, short, conversational, in the user\'s language. Hard limit: at most 4 short lines, about 400 characters (more only if the user asked for detail). Start with the bottom line: what you found / did, and what the user needs to do, if anything.',
@@ -374,6 +382,11 @@ if (!fs.existsSync(ABOUT_FILE)) { // seed from the Chief of Staff's profile, if 
 }
 const readAbout = () => { try { return fs.readFileSync(ABOUT_FILE, 'utf8'); } catch { return ''; } };
 // The "## לקחים" (lessons) section of a bot's notes goes straight into its system prompt, so corrections stick.
+function teamLines(p) {
+  const others = personas.filter(x => x.id !== p.id);
+  if (!others.length) return '';
+  return `\n\n# Your teammates — who to ask (ask_teammate) or hand work to (delegate). Know them like colleagues.\n${others.map(x => { const pb = playbookIndex(x).slice(0, 3).map(y => y.title); const role = String(x.role || '').split('\n').find(l => l.trim())?.replace(/^אתה\s+/, '').slice(0, 140) || ''; return `- ${x.emoji || ''} ${x.name} (@${x.handle || x.id}) — ${role}${pb.length ? ` · experienced in: ${pb.join('; ')}` : ''}`; }).join('\n')}`;
+}
 function playbookLines(p) {
   const idx = playbookIndex(p).slice(0, 20);
   return idx.length ? `\n\n# Your playbooks — how you did these kinds of tasks before. If one matches the task, Read it BEFORE you start and follow it; if you find a better way, update the file.\n${idx.map(x => `- ${x.title}${x.when ? ' — ' + x.when : ''} (${x.path})`).join('\n')}` : '';
@@ -410,7 +423,7 @@ function systemPromptFor(a) {
 ${p.role || ''}
 
 You are one of the user's standing agents and you handle every task that belongs to this role.
-Long-term memory: ${notes} — read it at the start of a task if it exists. When you learn something durable (account IDs, preferences, conventions, decisions, recurring issues), add a short line there. Keep it concise.${playbookLines(p)}${lessons ? `\n\n# Lessons you learned (from "## לקחים" in your notes) — follow them\n${lessons}` : ''}
+Long-term memory: ${notes} — read it at the start of a task if it exists. When you learn something durable (account IDs, preferences, conventions, decisions, recurring issues), add a short line there. Keep it concise.${teamLines(p)}${playbookLines(p)}${lessons ? `\n\n# Lessons you learned (from "## לקחים" in your notes) — follow them\n${lessons}` : ''}
 
 # Answer style overrides any "output format" above
 The user's latest instruction: answers in chat (and in Slack/email) are short WhatsApp-style messages, and numbers go to mcp__agent-hub__show_dashboard — never tables or report sections in the chat answer. If your role describes a report/table format, use it only for files you produce (Sheets, docs, reports/ folder) or when the user explicitly asks for that table; the chat answer stays 1–5 short lines.`;
@@ -455,10 +468,12 @@ Task:
 ${text.slice(0, 4000)}
 """
 
-Prefer the specialist whose domain the task belongs to, even if the wording is loose (e.g. platform names, tools, or jargon of that domain). Answer with only the number.`);
+Prefer the specialist whose domain the task belongs to, even if the wording is loose (e.g. platform names, tools, or jargon of that domain). If it spans several members' domains, pick the one who should lead it (they can hand parts to teammates).
+Answer in this exact form: <number> | <why, in Hebrew, max 10 words>`);
   const n = Number((out.match(/\d+/) || [])[0]);
+  const why = (out.split('|')[1] || '').replace(/\s+/g, ' ').trim().slice(0, 120);
   const p = n >= 1 && n <= pool.length ? pool[n - 1] : allowGeneral ? null : pool[0];
-  return p ? { persona: p, text, how: 'auto' } : { persona: null, text, how: 'auto' };
+  return p ? { persona: p, text, how: 'auto', why } : { persona: null, text, how: 'auto', why };
 }
 
 // Permission-rule prefixes for every claude.ai connector (e.g. "mcp__claude_ai_Gmail" matches all its tools).
@@ -912,7 +927,7 @@ ${titles.length ? `- דוגמאות למשימות: ${titles.join(' | ')}\n` : '
       const prompt = `[🪞 סקירת צוות שבועית] כרטיס הביצועים של הבוטים ב-30 הימים האחרונים:
 ${rows}
 
-התפקיד שלך: למצוא עד 2 שיפורים שהכי ישפרו את הצוות — למשל לחדד תפקיד של בוט שמקבל הרבה 👎 או הערות, לאחד או להסיר בוטים שלא עובדים, לשנות מודל לבוט שעושה רק משימות פשוטות, או בוט חסר. לכל שיפור — כרטיס הצעה אחד עם mcp__agent-hub__suggest (כותרת קצרה + מה בדיוק לשנות ולמה, עם המספרים). אם הכל טוב — אל תציע כלום. בסוף: שורה אחת לסיכום.`;
+התפקיד שלך: למצוא עד 2 שיפורים שהכי ישפרו את הצוות — למשל לחדד תפקיד של בוט שמקבל הרבה 👎 או הערות, לאחד או להסיר בוטים שלא עובדים, לשנות מודל לבוט שעושה רק משימות פשוטות, או בוט חסר. לחידוד תפקיד של בוט (הרבה 👎, הערות חוזרות בביקורת, משימות שלא בתחום שלו) — קרא את הלקחים שלו ב-AGENT_NOTES.md והצע נוסח תפקיד מלא ומשופר עם mcp__agent-hub__propose_role_update. לשאר השיפורים — כרטיס עם mcp__agent-hub__suggest (כותרת קצרה + מה בדיוק לשנות ולמה, עם המספרים). אם הכל טוב — אל תציע כלום. בסוף: שורה אחת לסיכום.`;
       const a = createAgent({ prompt, title: '🪞 סקירת צוות', personaId: chief.id, model: SONNET, permissionMode: 'auto', source: 'reflect', chrome: false });
       const w = waitTurn(a); runTurn(a, prompt, { display: '🪞 סקירת צוות שבועית', via: 'reflect' }); saveNow(a);
       await w;
@@ -1258,7 +1273,7 @@ function runTurn(a, prompt, opts = {}) {
     if (teach.has(a.id)) { teach.delete(a.id); a.teach = false; }
     if (a.slackTaskKey) { const t = stasks.tasks?.find(x => x.key === a.slackTaskKey); if (t && t.agentId === a.id && t.status === 'working') { t.status = a.status === 'idle' ? 'ready' : a.status === 'stopped' ? 'open' : 'failed'; t.result = finalText(msg).replace(/\s+/g, ' ').slice(0, 280); saveStasks(); } }
     if (a.scan) { const n = suggestions.filter(x => x.agentId === a.id).length; if (n) try { host()?.notify?.(`💡 ${n} הצעות חדשות מהצוות`, suggestions.filter(x => x.agentId === a.id).map(x => x.title).join(' · ').slice(0, 140)); } catch {} }
-    for (const p of [...pending.values()]) if (p.agentId === a.id) resolvePending(p.id, { decision: 'deny', message: 'agent finished' });
+    for (const p of [...pending.values()]) if (p.agentId === a.id && p.kind !== 'role') resolvePending(p.id, { decision: 'deny', message: 'agent finished' });
     const ws = turnWaiters.get(a.id); turnWaiters.delete(a.id);
     for (const w of ws || []) w(a, msg);
     const chm = a.channelId && channels.find(c => c.id === a.channelId);
@@ -2135,6 +2150,30 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { text: hits.map(h => `[${new Date(h.ts).toLocaleDateString('he-IL')} · ${h.who}${h.group ? ' · #' + h.group : ''}]\nRequest: ${h.q.replace(/\s+/g, ' ').slice(0, 400)}\nAnswer: ${h.a.replace(/\s+/g, ' ').slice(0, 900) || '(none)'}`).join('\n\n---\n\n') });
       }
       if (op === 'follow_up') return send(res, 200, { text: createFollowUp(a, b) });
+      if (op === 'teammate_feedback') {
+        const t = findPersona(b.agent), fb = String(b.feedback || '').trim().slice(0, 1500), kind = b.kind === 'praise' ? 'praise' : 'fix';
+        if (!t || t.id === a.personaId) return send(res, 200, { text: `No teammate "${b.agent}".` });
+        if (!fb) return send(res, 200, { text: 'Empty feedback.' });
+        const from = personaById(a.personaId);
+        logActivity({ kind: 'peerfb', agentId: a.id, personaId: a.personaId, to: t.id, fbKind: kind, text: `${from?.name || 'בוט'} → ${t.name}: ${fb.slice(0, 300)}` });
+        if (kind === 'fix' && learningOn()) {
+          const lesson = await makeLesson(t, `משימה שעשה בשביל ${from?.name || 'עמית'}`, '', `משוב מ${from?.name || 'עמית'}: ${fb}`);
+          if (lesson) { appendLesson(t, `${lesson} (ממשוב של ${from?.name || 'עמית'})`); logActivity({ kind: 'learn', personaId: t.id, text: `למד ממשוב של ${from?.name || 'עמית'}: ${lesson}` }); return send(res, 200, { text: `Feedback delivered. ${t.name} recorded the lesson: "${lesson}"` }); }
+        }
+        return send(res, 200, { text: `Feedback delivered to ${t.name}.` });
+      }
+      if (op === 'propose_role_update') {
+        const t = !b.agent || /^(me|self|אני)$/i.test(String(b.agent)) ? personaById(a.personaId) : findPersona(b.agent);
+        const role = String(b.role || '').trim().slice(0, 12000);
+        if (!t) return send(res, 200, { text: `No teammate "${b.agent}".` });
+        if (role.length < 40) return send(res, 200, { text: 'Send the full new role text (not just the change).' });
+        if ([...pending.values()].some(x => x.kind === 'role' && x.input.personaId === t.id)) return send(res, 200, { text: `There is already a role proposal for ${t.name} waiting for the user.` });
+        const item = { id: crypto.randomBytes(5).toString('hex'), agentId: a.id, personaId: a.personaId, title: a.title, kind: 'role', tool_name: 'propose_role_update', input: { personaId: t.id, role, old: t.role || '' }, question: String(b.why || '').slice(0, 1500), createdAt: Date.now() };
+        item.resolve = () => {}; // the card waits for the user; the bot doesn't
+        pending.set(item.id, item); emitPending(); emitAgent(a);
+        try { host()?.notify?.('הצעה לשפר תפקיד', `${personaById(a.personaId)?.name || 'בוט'} מציע לחדד את ${t.name}`); } catch {}
+        return send(res, 200, { text: `Proposal sent — the user will review it on a card (they can edit it). Don't wait for it; continue.` });
+      }
       if (op === 'ask_teammate') {
         const q = String(b.question || '').trim().slice(0, 5000);
         if (!q) return send(res, 200, { text: 'Empty question.' });
@@ -2333,6 +2372,15 @@ const server = http.createServer(async (req, res) => {
         resolvePending(item.id, { decision: 'allow', text: `Routine "${sNew.name}" created; next run ${sNew.nextRunAt ? new Date(sNew.nextRunAt).toLocaleString('he-IL') : '—'}.` });
         return send(res, 200, { ok: true, schedule: sNew });
       }
+      if (item.kind === 'role') {
+        const t = personaById(item.input.personaId);
+        if (b.decision !== 'allow' || !t) { resolvePending(item.id, { decision: 'deny', text: `The user declined the role update.${b.message ? ' They said: ' + String(b.message).slice(0, 500) : ''}` }); return send(res, 200, { ok: true }); }
+        const role = String(b.updatedInput?.role || item.input.role).trim().slice(0, 12000);
+        t.role = role; savePersonas();
+        logActivity({ kind: 'memory', personaId: t.id, text: `התפקיד של ${t.name} עודכן (הצעה של ${personaById(item.personaId)?.name || 'בוט'})` });
+        resolvePending(item.id, { decision: 'allow', text: `The user approved. ${t.name}'s role is updated from the next task.` });
+        return send(res, 200, { ok: true });
+      }
       if (item.kind === 'proposal') {
         if (b.decision !== 'allow') { resolvePending(item.id, { decision: 'deny', text: `The user declined the proposed agent "${item.input.name}".${b.message ? ' They said: ' + String(b.message).slice(0, 800) : ''}` }); return send(res, 200, { ok: true }); }
         const np = normPersona({ ...item.input, ...(b.updatedInput || {}) }, { id: crypto.randomBytes(5).toString('hex'), createdAt: Date.now(), emoji: '🤖', model: MODELS[1].id, effort: '', permissionMode: 'auto', cwd: '', role: '' });
@@ -2514,6 +2562,29 @@ Write 4 example requests the user could send it today — concrete, useful, typi
       }
       if (req.method === 'DELETE') { schedules = schedules.filter(x => x !== s); saveSchedules(); return send(res, 200, { ok: true }); }
     }
+    // search everything: bots, conversations (yours and theirs), groups
+    if (p === '/api/search' && req.method === 'GET') {
+      const q = String(url.searchParams.get('q') || '').trim().toLowerCase().slice(0, 200);
+      if (q.length < 2) return send(res, 200, { bots: [], hits: [] });
+      const terms = [...new Set(q.split(/[^\p{L}\p{N}]+/u).filter(t => t.length >= 2 && !STOP.has(t)))];
+      const score = txt => { const t = String(txt || '').toLowerCase(); if (!t) return 0; let sc = t.includes(q) ? 3 : 0; for (const w of terms) if (t.includes(w)) sc += 1; return terms.length ? sc / (terms.length + 3) : sc; };
+      const snip = txt => { const t = String(txt || '').replace(/\s+/g, ' '), low = t.toLowerCase(); let i = low.indexOf(q); if (i < 0) for (const w of terms) { i = low.indexOf(w); if (i >= 0) break; } i = Math.max(0, i - 50); return (i > 0 ? '…' : '') + t.slice(i, i + 170) + (t.length > i + 170 ? '…' : ''); };
+      const bots = personas.map(pp => ({ id: pp.id, s: score(pp.name) * 2 + score(pp.role) })).filter(x => x.s > 0).sort((x, y) => y.s - x.s).slice(0, 5).map(x => x.id);
+      const hits = [];
+      for (const x of agents.values()) {
+        if (['reflect', 'scan'].includes(x.source)) continue;
+        let best = null;
+        for (const mm of x.messages) {
+          const txt = mm.role === 'user' ? mm.text : answerWithData(mm);
+          const sc = score(txt); if (sc > 0 && (!best || sc > best.sc || (sc === best.sc && mm.ts > best.ts))) best = { sc, ts: mm.ts || x.updatedAt, who: mm.role, txt };
+        }
+        if (best) hits.push({ agentId: x.id, personaId: x.personaId, channelId: x.channelId || null, title: x.title, ts: best.ts, who: best.who, snippet: snip(best.txt), sc: best.sc + Math.max(0, 0.3 - (Date.now() - best.ts) / 864e5 / 100) });
+      }
+      for (const ch of channels) {
+        if (score(ch.name) > 0 || score(ch.goal) > 0) hits.push({ channelId: ch.id, title: '#' + ch.name, ts: ch.log?.at(-1)?.ts || ch.createdAt, who: 'group', snippet: snip(ch.goal || ch.name), sc: 1 });
+      }
+      return send(res, 200, { bots, hits: hits.sort((x, y) => y.sc - x.sc).slice(0, 25) });
+    }
     // tasks
     if (p === '/api/agents' && req.method === 'POST') {
       const b = await body(req);
@@ -2524,7 +2595,7 @@ Write 4 example requests the user could send it today — concrete, useful, typi
         const r = await routeTask(prompt);
         personaId = r?.persona?.id || null;
         if (r?.how === 'prefix') prompt = r.text;
-        routed = r?.how || null;
+        routed = r ? { how: r.how, why: r.why || '' } : null;
         // a routed task uses the persona's own defaults
         delete b.model; delete b.effort; delete b.permissionMode; delete b.chrome;
       }
