@@ -813,7 +813,7 @@ function dashHTML() {
   const feed = done.length ? `<div class="dash-sec"><div class="sec-h"><b>מה טופל</b></div><div class="feed">${done.map(a => { const p = personaOf(a.personaId); return `<button class="trow" data-open="${a.id}">${avatarHTML(p, stateOfTask(a), 24)}<span class="tt" dir="auto">${p ? esc(p.name) + ' · ' : ''}${esc(a.title)}</span><span class="pv" dir="auto">${esc(a.preview || '')}</span><span class="tm">${fmtWhen(a.updatedAt)}</span></button>`; }).join('')}</div></div>` : '';
   return brief + team + suggHTML() + stasksHTML() + feed;
 }
-function renderDash() { const d = $('#dash'); if (d && S.view === 'home') { const typing = document.activeElement?.closest?.('.pcard, .sugg, .stask'); if (!typing) d.innerHTML = dashHTML(); } }
+function renderDash() { const d = $('#dash'); if (d && S.view === 'home') { const typing = typingInPending('#dash .pcard') || (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) && document.activeElement.closest('.sugg, .stask')); if (!typing) d.innerHTML = dashHTML(); } }
 function renderHome() {
   S.view = 'home'; S.current = null; S.personaView = null;
   if (S.draft.persona !== 'auto' && S.draft.persona !== 'none' && !personaOf(S.draft.persona)) S.draft.persona = 'auto';
@@ -987,7 +987,7 @@ function renderChannelFeed() {
   chRaf = requestAnimationFrame(() => {
     chRaf = 0;
     const ch = S.channels.find(c => c.id === S.channelView), el = $('#chFeed');
-    if (!ch || !el || S.view !== 'channel' || document.activeElement?.closest?.('#chFeed .pcard')) return;
+    if (!ch || !el || S.view !== 'channel' || typingInPending('#chFeed .pcard')) return;
     const sc = $('#chScroll'), near = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 200;
     el.innerHTML = channelFeedHTML(ch);
     if (near) sc.scrollTop = sc.scrollHeight;
@@ -1222,7 +1222,7 @@ function updatePersonaLive() {
   const pr = presence(p.id);
   if ($('#pAv')) $('#pAv').innerHTML = personaAvatar(p, 60);
   if ($('#pState')) { $('#pState').className = 'st-label ' + pr.state; $('#pState').textContent = PRESENCE_LABEL[pr.state] + (['working', 'thinking', 'waiting', 'paused'].includes(pr.state) ? ' · ' + actText(pr.task) : ''); }
-  const pp = $('#pPend'); if (pp && !document.activeElement?.closest?.('#pPend')) pp.innerHTML = S.pending.filter(x => x.personaId === p.id).map(pendingCardHTML).join('');
+  const pp = $('#pPend'); if (pp && !typingInPending('#pPend')) pp.innerHTML = S.pending.filter(x => x.personaId === p.id).map(pendingCardHTML).join('');
 }
 
 /* ---------------- vault & approvals ---------------- */
@@ -1791,9 +1791,16 @@ addEventListener('resize', () => heroFit());
 function pendFor(a) {
   return S.pending.filter(p => { if (p.agentId === a.id) return true; const x = S.agents.find(y => y.id === p.agentId); if (!x) return false; return x.parentId === a.id || (isChat(a) && x.personaId === a.personaId && !x.channelId); });
 }
+// Skip a re-render only while the user is typing into a request that is still open. Once it's answered (or the focus is just on a button), redraw so the box closes.
+function typingInPending(sel) {
+  const el = document.activeElement; if (!el?.closest?.(sel)) return false;
+  if (!/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return false;
+  const id = el.closest('[data-pend]')?.dataset.pend;
+  return !id || S.pending.some(x => x.id === id);
+}
 function renderPendDock() {
   const el = $('#pendDock'); if (!el || !S.current) return;
-  if (document.activeElement?.closest?.('#pendDock')) return; // don't wipe what the user is typing
+  if (typingInPending('#pendDock')) return; // don't wipe what the user is typing
   const list = pendFor(S.current), ids = list.map(x => x.id).join(',');
   if (el.dataset.ids === ids) return;
   const isNew = list.some(x => !(el.dataset.ids || '').split(',').includes(x.id));
@@ -1814,7 +1821,7 @@ function agentExtraHTML(a) {
   const queued = (a.queue || []).map(q => `<div class="msg user" style="opacity:.55"><div><div class="bubble" dir="auto">${esc(q.prompt.length > 600 ? q.prompt.slice(0, 600) + '…' : q.prompt)}</div><div class="meta">⏳ בתור — יישלח כשהבוט יסיים את מה שהוא עושה</div></div></div>`).join('');
   return teachBar + tk + pend + queued;
 }
-function renderAgentExtra() { const el = $('#agentExtra'); if (el && S.current) { if (document.activeElement?.closest?.('#agentExtra .pcard')) return; const was = nearBottom(); el.innerHTML = agentExtraHTML(S.current); stick(was); } }
+function renderAgentExtra() { const el = $('#agentExtra'); if (el && S.current) { if (typingInPending('#agentExtra')) return; const was = nearBottom(); el.innerHTML = agentExtraHTML(S.current); stick(was); } }
 
 function nearBottom() { const sc = $('#scroll'); return !sc || sc.scrollHeight - sc.scrollTop - sc.clientHeight < 160; }
 function stick(was) { if (was) { const sc = $('#scroll'); if (sc) sc.scrollTop = sc.scrollHeight; } }
