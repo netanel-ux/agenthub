@@ -358,6 +358,34 @@ async function loadExamples(p) {
 // Last time a bot did something (internal runs don't count) — the sidebar and team are ordered by it
 function lastActive(pid) { let t = 0; for (const a of S.agents) if (a.personaId === pid && !['reflect', 'scan'].includes(a.source) && a.updatedAt > t) t = a.updatedAt; return t; }
 const byRecent = list => list.slice().sort((x, y) => (lastActive(y.id) - lastActive(x.id)) || ((y.createdAt || 0) - (x.createdAt || 0)));
+// Messages between bots, shown inside the chat in their own style: what this bot sent a teammate (a hand-off or a question)
+// and what came back — live while the teammate is still working, with a link to their full conversation.
+const findPer = x => S.personas.find(p => p.handle === x || p.name === x || p.id === x || (x && p.name.toLowerCase() === String(x).toLowerCase()));
+function childFor(a, task) { const key = '↪ ' + String(task || '').replace(/\s+/g, ' ').slice(0, 40); return S.agents.find(x => x.parentId === a.id && String(x.title || '').startsWith(key)) || null; }
+function ibMsg(dir, from, to, label, body, extra = '') {
+  return `<div class="ib ${dir}"><div class="ib-av">${from ? personaAvatar(from, 26) : '🤖'}</div><div class="ib-b"><div class="ib-h"><b dir="auto">${esc(from?.name || 'בוט')}</b><span class="ib-arr">←</span><span dir="auto">${esc(to)}</span><span class="ib-k">${label}</span></div>${body}${extra}</div></div>`;
+}
+function interbotHTML(m, a) {
+  const me = personaOf(a.personaId);
+  return m.blocks.filter(b => b.type === 'tool' && /agent-hub__(delegate|ask_teammate)$/.test(b.name)).map(b => {
+    const ask = /ask_teammate$/.test(b.name), inp = b.input || {};
+    const all = ask && /^(all|everyone|group|team|כולם|הקבוצה|כל הקבוצה)$/i.test(String(inp.agent || '').trim());
+    const tp = all ? null : findPer(inp.agent), toName = all ? 'כל הצוות' : (tp?.name || inp.agent || 'עמית');
+    let html = ibMsg('out', me, toName, ask ? '🤔 שאלה' : '🤝 משימה', `<div class="md">${md(ask ? inp.question : inp.task)}</div>`);
+    const child = ask ? null : childFor(a, inp.task);
+    if (b.result == null) {
+      const doing = child ? (actText(child) || 'עובד על זה…') : 'חושב על זה…';
+      html += ibMsg('in wait', tp, me?.name || '', '', `<span class="live-line"><i class="spin p"></i>${esc(doing)}</span>`, child ? `<button class="lnk ib-open" data-open="${child.id}">צפה בשיחה שלהם ›</button>` : '');
+    } else {
+      let parts;
+      const res = String(b.result || '').replace(/\n*\(Weigh this with what you found yourself[\s\S]*$/, '');
+      if (ask) parts = res.split(/\n\n---\n\n/).map(x => { const mm = x.match(/^([^\n:]{1,60})(?: \(could not answer\))?:\n([\s\S]*)$/); return mm ? { p: findPer(mm[1].trim()), name: mm[1].trim(), text: mm[2] } : { p: tp, name: toName, text: x }; });
+      else { const mm = res.match(/^([^\n]{1,80}?) (?:finished|ended with status[^:]*):\n\n([\s\S]*)$/); parts = [{ p: tp, name: toName, text: mm ? mm[2] : child && /^Handed to/.test(res) ? (child.preview || 'עובד על זה ברקע…') : res }]; }
+      html += parts.map(x => ibMsg('in', x.p || { name: x.name }, me?.name || '', '', `<div class="md">${md(x.text)}</div>`, child ? `<button class="lnk ib-open" data-open="${child.id}">צפה בשיחה שלהם ›</button>` : '')).join('');
+    }
+    return html;
+  }).join('');
+}
 // A clean one-line description of a bot (no "אתה", no bracketed English that scrambles right-to-left text)
 function roleLine(p, max = 70) { const t = String(p.role || '').split('\n').find(l => l.trim())?.replace(/^אתה\s+/, '').replace(/\s*\([^)]*\)?/g, '').replace(/[.:]\s*$/, '').trim() || ''; return t.length > max ? t.slice(0, max).replace(/\s+\S*$/, '') + '…' : t; }
 function md(text) {
@@ -1426,9 +1454,9 @@ function msgHTML(m, i, a) {
     const check = pl ? planHTML(pl, false) : didHTML(m);
     const body = (answer ? `<div class="tc-ans ${long ? 'long' : ''}" data-key="${key}">${answer}${long ? `<button class="bub-more" data-expand="${key}">הצג הכל</button>` : ''}</div>` : '') + dash;
     const card = check || body ? `<div class="turn-card ${pop ? 'popin' : ''}">${check}${body}${work ? `<div class="tc-tech">${work}</div>` : ''}</div>` : (work ? `<div class="work">${work}</div>` : '');
-    return `<div class="msg bot done" data-i="${i}">${av}<div class="bot-col">${card}${outs}${err}${foot}</div></div>`;
+    return `<div class="msg bot done" data-i="${i}">${av}<div class="bot-col">${interbotHTML(m, a)}${card}${outs}${err}${foot}</div></div>`;
   }
-  return `<div class="msg bot running" data-i="${i}">${av}<div class="bot-col">${planHTML(pl, true)}${work ? `<div class="work">${work}</div>` : ''}${bub}${dash}${err}${tail}</div></div>`;
+  return `<div class="msg bot running" data-i="${i}">${av}<div class="bot-col">${planHTML(pl, true)}${interbotHTML(m, a)}${work ? `<div class="work">${work}</div>` : ''}${bub}${dash}${err}${tail}</div></div>`;
 }
 const TOOL_ICONS = [[/claude-in-chrome/, '🌐'], [/Gmail/, '📧'], [/Slack/, '💬'], [/Calendar/, '📅'], [/Drive|Docs|Sheets/, '📁'], [/Facebook/, '📣'], [/HubSpot/, '🧲'], [/monday/, '📋'], [/Apollo/, '🎯'], [/agent-hub__delegate|list_agents/, '🤝'], [/ask_human/, '❓'], [/show_dashboard/, '📊'], [/propose_agent/, '🧭'], [/vault/, '🔐'], [/^Bash$/, '⌨️'], [/^(Read|Grep|Glob|LS)$/, '📖'], [/^(Write|Edit|MultiEdit|NotebookEdit)$/, '✏️'], [/^Web(Search|Fetch)$/, '🔎'], [/^(Task|Agent)$/, '🤖'], [/^Skill$/, '💡'], [/^ToolSearch$/, '🧰']];
 const toolIcon = n => (TOOL_ICONS.find(([re]) => re.test(n)) || [0, '⚙️'])[1];
@@ -1550,7 +1578,7 @@ function renderAgent() {
       ${hasWorkspace(a) || a.status === 'running' ? '' : '<!--'}<button class="live-pill ${computerActive(hsum) || (a.status === 'running' && hasWorkspace(a)) ? 'on' : ''} ${paneVisible(a) ? 'open' : ''}" id="paneBtn" title="סביבת העבודה של הבוט — טרמינל, דפדפן, קבצים ותוצרים"><i></i><span id="livePillTxt">${a.status === 'running' ? (a.paused ? 'מושהה' : 'פעיל במחשב') : 'סביבת עבודה'}</span></button>${hasWorkspace(a) || a.status === 'running' ? '' : '-->'}
       ${a.status === 'running' ? `<button class="stop-btn" id="stopBtn">${ICON.stop}עצור</button>` : ''}
     </div>
-    ${kidsHTML(a)}
+    ${isChat(a) ? '' : kidsHTML(a)}
     <div class="agent-body" style="position:relative">
       <div class="scroll" id="scroll">${isChat(a) ? heroHTML(a) : ''}${isChat(a) ? `<div class="thread older" id="older">${olderBarHTML(a)}${S.olderHTML[a.id] || ''}</div>` : ''}<div class="thread" id="thread">${a.messages.map((m, i) => msgHTML(m, i, a)).join('')}</div><div class="thread" id="agentExtra" style="padding-top:0">${agentExtraHTML(a)}</div></div>
       ${hasWorkspace(a) ? `<aside class="pane ${paneVisible(a) && S.paneSeen.has(a.id) ? 'open' : ''} ${S.paneFull ? 'full' : ''}" id="pane">${paneHTML(a)}</aside>` : ''}
@@ -1595,6 +1623,7 @@ function heroSayText(a) {
       if (lastB?.type === 'text' && lastB.text.trim()) return lastLine(lastB.text);
       const pl = planOf(m), cur = pl && (pl.steps.findIndex(x => x.st === 'doing') + 1 || pl.steps.findIndex(x => x.st === 'todo') + 1);
       if (lastB?.type === 'tool' && /task_plan$/.test(lastB.name)) return '📋 בניתי תוכנית — מתחיל';
+      if (lastB?.type === 'tool' && lastB.result == null && /agent-hub__(delegate|ask_teammate)$/.test(lastB.name)) { const t = findPer(lastB.input?.agent); return /delegate$/.test(lastB.name) ? `🤝 העברתי ל${t?.name || 'עמית'} — מחכה לו` : `🤔 בודק עם ${t?.name || 'הצוות'}…`; }
       if (pl && cur && lastB?.type === 'tool') return `שלב ${cur}/${pl.steps.length}: ${pl.steps[cur - 1].text.slice(0, 60)}`;
       if (lastB?.type === 'tool') return verbOf(lastB.name) + '…';
       if (m.thinking) return '🤔 חושב…';
@@ -2113,7 +2142,7 @@ function connect() {
       if (S.view === 'persona' && d.agent.personaId === S.personaView && $('#pTasks')) { $('#pTasks').innerHTML = personaTasksHTML(personaOf(S.personaView)); updatePersonaLive(); }
       if (S.view === 'home') renderDash();
       if (S.view === 'agent' && S.current?.id === d.agent.id) { S.current.act = d.agent.act; S.current.paused = d.agent.paused; S.current.queue = d.agent.queue; renderPane(); renderAgentExtra(); }
-      if (S.view === 'agent' && S.current && d.agent.parentId === S.current.id) { const k = $('.kids'); if (k) k.closest('.thread').outerHTML = kidsHTML(S.current); else renderAgent(); }
+      if (S.view === 'agent' && S.current && d.agent.parentId === S.current.id) { const k = $('.kids'); if (k) k.closest('.thread').outerHTML = kidsHTML(S.current); const li = S.current.messages.length - 1; if (li >= 0) updateMsg(li); }
       if (prev?.status === 'running' && d.agent.status !== 'running') notifyDone(d.agent);
       if (S.view === 'agent' && S.current?.id === d.agent.id) {
         const statusChanged = S.current.status !== d.agent.status;

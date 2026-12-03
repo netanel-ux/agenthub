@@ -2153,7 +2153,7 @@ const server = http.createServer(async (req, res) => {
         logActivity({ kind: 'consult', agentId: a.id, personaId: a.personaId, channelId: ch?.id || null, to: targets.map(x => x.id), text: q.slice(0, 300) });
         a.act = { kind: 'consult', names: targets.map(x => x.name) }; emitAgent(a);
         const myRole = String(me?.role || '').split('\n')[0].slice(0, 140);
-        const intro = `[שאלה מעמית] ${me ? `${me.name} (${myRole})` : 'סוכן אחר בצוות'} שואל אותך${ch ? ` בקבוצה #${ch.name}` : ''}${all ? ' (השאלה נשלחה לכל הקבוצה — ענה מהזווית שלך)' : ''}.\nהמשימה שלו עכשיו: ${String(a.title || '').slice(0, 200)}\n\nהשאלה:\n${q}`;
+        const intro = `[שאלה מעמית] ${me ? `${me.name} (${myRole})` : 'סוכן אחר בצוות'} שואל אותך${ch ? ` בקבוצה #${ch.name}` : ''}${all ? ' (השאלה נשלחה לכל הקבוצה — ענה מהזווית שלך)' : ''}.\nהמשימה שלו עכשיו: ${String(a.title || '').slice(0, 200)}\n(המשתמש רואה את ההתכתבות ביניכם — ענה בעברית.)\n\nהשאלה:\n${q}`;
         Promise.all(targets.map(async t => {
           const r = await runConsult(t, intro, { ch });
           if (entry) { entry.answers.push({ personaId: t.id, ok: r.ok, text: r.ok ? r.text : '', ts: Date.now() }); saveChannels(); }
@@ -2215,7 +2215,7 @@ const server = http.createServer(async (req, res) => {
         child.parentId = a.id; child.fromPersonaId = a.personaId || null;
         logActivity({ kind: 'handoff', agentId: a.id, personaId: a.personaId, to: target.id, text: task });
         if (a.channelId) { child.channelId = a.channelId; child.channelPost = a.channelPost; } // teammates' work shows up in the same channel
-        runTurn(child, `${from ? `משימה שהועברה אליך מ${from.name}` : 'משימה שהועברה אליך מסוכן אחר'} (התוצאה שלך תחזור אליו):\n\n${task}`);
+        runTurn(child, `${from ? `משימה שהועברה אליך מ${from.name}` : 'משימה שהועברה אליך מסוכן אחר'} (התוצאה שלך תחזור אליו, והמשתמש רואה את ההתכתבות ביניכם — ענה בעברית, קצר וברור):\n\n${task}`);
         saveNow(child);
         if (b.wait === false) return send(res, 200, { text: `Handed to ${target.name} (task ${child.id}); not waiting for the result.` });
         holds.set(child.id, {});
