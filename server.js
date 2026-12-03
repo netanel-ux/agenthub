@@ -565,7 +565,7 @@ const stConf = () => ({ enabled: !!stasks.canvasId, notify: true, times: ['07:25
 let stSyncing = null;
 const stasksPublic = () => ({ ...stasks, syncing: !!stSyncing, conf: stConf() });
 function saveStasks() { writeJSON(STASKS_FILE, stasks); broadcast({ type: 'stasks', stasks: stasksPublic() }); }
-const stKey = t => crypto.createHash('sha1').update(String(t).replace(/\s+/g, ' ').trim().toLowerCase()).digest('hex').slice(0, 10);
+const stKey = t => crypto.createHash('sha1').update(String(t).replace(/[\u200b-\u200f\u2060\ufeff]/g, '').replace(/\s+/g, ' ').trim().toLowerCase()).digest('hex').slice(0, 10);
 const SL = n => 'mcp__claude_ai_Slack__slack_' + n;
 function parseObj(out) { const i = out.indexOf('{'), j = out.lastIndexOf('}'); if (i < 0 || j < i) return null; try { return JSON.parse(out.slice(i, j + 1)); } catch { return null; } }
 function syncSlackTasks(trigger = 'manual') {
@@ -575,7 +575,15 @@ function syncSlackTasks(trigger = 'manual') {
   stSyncing = (async () => {
     broadcast({ type: 'stasks', stasks: stasksPublic() });
     const team = personas.map(p => `- ${p.handle || p.id}: ${p.name} — ${String(p.role || '').split('\n')[0].replace(/^אתה\s+/, '').slice(0, 120)}`).join('\n') || '(none)';
-    const prompt = `You read the user's daily task checklist that "Claude" (an AI assistant Slack app) keeps for them in Slack, and return it as JSON. Read-only: never post, edit or react to anything.
+    const nowTxt = new Date().toLocaleString('he-IL', { weekday: 'long', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const since = Date.now() - 36 * 3600e3, dd = t => new Date(t).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const work = Object.entries(diary).flatMap(([pid, l]) => (l || []).filter(x => x.ts >= since).map(x => ({ ...x, who: pName(pid) }))).sort((x, y) => x.ts - y.ts).slice(-40)
+      .map(x => `- ${dd(x.ts)} · ${x.who} · asked: ${x.req}${x.out ? ` → ${x.out}` : ''}${x.status !== 'done' ? ` [not finished]` : ''}`).join('\n');
+    const prevTxt = (stasks.tasks || []).filter(t => t.result || t.keepOpen || t.status === 'done').slice(0, 40)
+      .map(t => `- "${t.title}": ${t.keepOpen ? 'the user re-opened it by hand — keep it open unless the canvas shows [x]' : t.status === 'done' ? 'marked done' + (t.autoDone ? ' (by you: ' + t.autoDone + ')' : '') : 'a bot worked on it → ' + t.result}`).join('\n');
+    const prompt = `You are the user's chief of staff. "Claude" (an AI assistant Slack app — the user's personal advisor) keeps a daily task checklist for them in Slack. Your job: turn it into a SMART task list — each task with the reasoning behind it, the real next step, a priority, and an honest status (is it really still open?). Read-only in Slack/Gmail/Calendar: never post, edit, react, send or change anything.
+
+Now: ${nowTxt} (Israel time).
 
 Where it lives:
 - The user's DM with the Claude app: ${known.dmId ? 'channel ' + known.dmId : 'not known yet'}.
@@ -584,33 +592,52 @@ If something is not known yet: find the DM by searching recent messages from the
 
 Steps:
 1. slack_read_canvas on the checklist. Each "* [ ]" / "* [x]" line is a task ("[x]" = done); the "##" heading above it is its section. Use only the most recent day's block (the top "# … <date>" heading).
-2. slack_read_channel on the DM (limit 15). From Claude's latest morning brief, take for each task a one-line context and its first link (Slack/Gmail/monday URL from <url|text>) if the brief mentions it.
-3. For each task decide "who": "bot" if an AI agent with Gmail, Slack, Calendar, Drive, monday, HubSpot, Meta/Google Ads and a browser could do it or most of it (check a status, pull data, draft a reply, prepare material); "you" if only the user can do it (attend a meeting, take a course, decide). Pick the best teammate handle for it from this team (or ""):
+2. slack_read_channel on the DM (limit 30). Read Claude's latest brief AND the conversation after it: the user often tells Claude there "done", "already handled", "drop it", "add …", or asks Claude to do a task — that is the truth even if the canvas wasn't updated. Tasks the user added or Claude raised in the DM that are not on the canvas → include them with "src":"dm".
+3. Verify the open tasks that have a Slack link, a named person or a time (do the most important ~8, not every one): read the thread (slack_read_thread) or search for the user's latest reply, check the calendar (list_events, today) for meetings, search Gmail when it's about an email. Decide if it is actually done already (the user replied, the thing happened, someone else closed it), still open, or no longer relevant (the meeting already passed, the deadline is gone, it was superseded).
+4. Also check this log of work the user's bots in Agent Hub did in the last 36 hours — if a bot already did a task (fully), it's done:
+${work || '(none)'}
+${prevTxt ? `\nWhat the app already knows:\n${prevTxt}\n` : ''}
+5. Think about each open task like a sharp chief of staff: why does it matter (who is waiting, what breaks, money/deadline at stake), what exactly is the next concrete step, how urgent is it TODAY. Be specific and short — in Hebrew. No generic filler ("חשוב לטפל בזה" is useless; "תמר מחכה מאתמול, הוובינר ביום ה'" is useful).
+6. kind: "do" (an action), "reply" (someone is waiting for the user's answer), "decide" (a decision only the user can make), "meet" (a meeting/call), "watch" (a running campaign/metric to keep an eye on — no action now), "waiting" (waiting for someone else).
+   who: "bot" if an AI agent with Gmail, Slack, Calendar, Drive, monday, HubSpot, Meta/Google Ads and a browser could do it or most of it (check a status, pull data, draft a reply, prepare material, follow up); "you" if only the user can (attend, decide, be present). For "watch"/"waiting" a bot can usually check the status or nudge.
+   Pick the best teammate handle for it from this team (or ""):
 ${team}
 
 Answer with ONLY this JSON, nothing else:
-{"dmId":"D…","canvasId":"F…","date":"30.11","tasks":[{"section":"…","title":"the checklist line copied character-for-character","done":false,"detail":"context or \"\"","link":"https://… or \"\"","who":"bot","agent":"handle or \"\""}]}`;
-    const { out, err } = await runWithTools(prompt, [SL('read_canvas'), SL('read_channel'), SL('search_public_and_private')], 300000, 'claude-sonnet-5-5');
+{"dmId":"D…","canvasId":"F…","date":"30.11","tasks":[{"section":"…","title":"the checklist line copied character-for-character (for src dm: a short title)","src":"canvas|dm","done":false,"state":"open|done|stale","evidence":"if state is done/stale but the canvas box is not [x]: the concrete proof, e.g. 'ענית לאיגור בשרשור ב-10:42' — else \"\"","kind":"do","priority":1,"due":"short, e.g. 'היום 15:30' / 'עד 7.12' / \"\"","why":"one line: why it matters","next":"one line: the concrete next step","detail":"context from the brief or \"\"","link":"https://… or \"\"","who":"bot","agent":"handle or \"\""}]}
+priority: 1 = must happen today / someone blocked / money at stake; 2 = this week; 3 = can wait. At most ~4 tasks get priority 1.`;
+    const { out, err } = await runWithTools(prompt, [SL('read_canvas'), SL('read_channel'), SL('read_thread'), SL('search_public_and_private'), 'mcp__claude_ai_Google_Calendar__list_events', 'mcp__claude_ai_Gmail__search_threads'], 540000, 'claude-opus-5-5', 40);
     const j = parseObj(out);
     if (!j || !Array.isArray(j.tasks) || !j.tasks.length) {
       stasks.error = !j ? 'לא הצלחתי לקרוא את הצ׳ק ליסט מסלאק' + (err ? ' (' + err.slice(-120) + ')' : '') : 'לא נמצאו משימות בצ׳ק ליסט';
       return;
     }
     const now = Date.now(), prev = new Map((stasks.tasks || []).map(t => [t.key, t]));
-    const str = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+    const str = (v, n) => String(v ?? '').replace(/[\u200b-\u200d\u2060\ufeff]/g, '').replace(/\s+/g, ' ').trim().slice(0, n);
+    const KINDS = ['do', 'reply', 'decide', 'meet', 'watch', 'waiting'], autoClose = [];
     const tasks = j.tasks.filter(t => t && str(t.title, 200)).slice(0, 60).map(t => {
       const title = str(t.title, 200), key = stKey(title), o = prev.get(key) || {};
       const link = /^https:\/\//.test(String(t.link || '')) ? str(t.link, 500) : '';
-      const doneInSlack = !!t.done;
-      let status = o.status || 'open';
+      const src = t.src === 'dm' ? 'dm' : 'canvas', doneInSlack = src === 'canvas' && !!t.done;
+      const state = ['done', 'stale'].includes(t.state) ? t.state : 'open', evidence = str(t.evidence, 220);
+      let status = o.status || 'open', autoDone = o.autoDone || '';
       if (status === 'working' && agents.get(o.agentId)?.status !== 'running') status = 'ready';
-      if (doneInSlack) status = 'done'; else if (status === 'done') status = o.agentId ? 'ready' : 'open';
-      return { id: key, key, section: str(t.section, 40), title, detail: str(t.detail, 300), link, who: t.who === 'you' ? 'you' : 'bot', doneInSlack, status,
+      if (doneInSlack) status = 'done';
+      else if (o.keepOpen) { if (status === 'done' || status === 'stale') status = o.agentId ? 'ready' : 'open'; autoDone = ''; }
+      else if (status === 'working') {} // a bot is on it right now — leave it
+      else if (state === 'done') { if (status !== 'done') { autoDone = evidence || 'זוהה שבוצע'; if (src === 'canvas') autoClose.push(key); } status = 'done'; }
+      else if (state === 'stale') status = 'stale';
+      else if (status === 'done' || status === 'stale') { status = o.agentId ? 'ready' : 'open'; autoDone = ''; }
+      return { id: key, key, src, section: str(t.section, 40), title, detail: str(t.detail, 300), link, who: t.who === 'you' ? 'you' : 'bot', doneInSlack, status,
+        kind: KINDS.includes(t.kind) ? t.kind : 'do', priority: [1, 2, 3].includes(+t.priority) ? +t.priority : 2, due: str(t.due, 40), why: str(t.why, 200), next: str(t.next, 200),
+        evidence: state !== 'open' ? evidence : '', autoDone: status === 'done' && !doneInSlack ? autoDone : '', keepOpen: !!o.keepOpen && !doneInSlack,
         personaId: o.personaId !== undefined && o.agentId ? o.personaId : (findPersona(t.agent)?.id || null), agentId: o.agentId || null, result: o.result || '', firstSeen: o.firstSeen || now };
     });
     for (const o of stasks.tasks || []) if (!tasks.some(t => t.key === o.key) && o.status === 'working' && agents.get(o.agentId)?.status === 'running') tasks.push(o);
     stasks = { syncedAt: now, lastTry: stasks.lastTry, date: str(j.date, 20), dmId: /^D[A-Z0-9]+$/.test(j.dmId) ? j.dmId : known.dmId, canvasId: /^F[A-Z0-9]+$/.test(j.canvasId) ? j.canvasId : known.canvasId, tasks, error: null };
-    logActivity({ kind: 'stasks', text: `צ׳ק ליסט מסלאק: ${tasks.filter(t => t.status !== 'done').length} פתוחות מתוך ${tasks.length}${trigger === 'manual' ? ' (סנכרון ידני)' : ''}` });
+    const closing = tasks.filter(t => autoClose.includes(t.key));
+    logActivity({ kind: 'stasks', text: `צ׳ק ליסט מסלאק: ${tasks.filter(t => !['done', 'stale'].includes(t.status)).length} פתוחות מתוך ${tasks.length}${closing.length ? ` · ${closing.length} זוהו כבוצעו` : ''}${trigger === 'manual' ? ' (סנכרון ידני)' : ''}` });
+    if (closing.length && !process.env.NO_STASK_WRITE) setTimeout(() => markSlackTask(closing, true, { auto: true }).catch(e => console.error('stasks close', e)), 500);
   })().catch(e => { stasks.error = e.message; }).finally(() => { stSyncing = null; saveStasks(); });
   return stSyncing;
 }
@@ -628,16 +655,25 @@ function runSlackTask(t, o = {}) {
   logActivity({ kind: 'stasks', agentId: a.id, personaId: pid, text: 'בוט לקח משימה מסלאק: ' + t.title });
   return a;
 }
-async function markSlackTask(t, done) {
-  const before = { status: t.status, doneInSlack: t.doneInSlack };
-  t.doneInSlack = done; t.status = done ? 'done' : (t.agentId ? 'ready' : 'open'); delete t.syncError; saveStasks();
-  if (!stasks.canvasId) return;
-  const { out } = await runWithTools(`In the Slack canvas ${stasks.canvasId}, set the checklist item whose text is ${JSON.stringify(t.title)} (if no line matches exactly, use the one closest in meaning) to ${done ? 'checked: "* [x]"' : 'unchecked: "* [ ]"'}.
+async function markSlackTask(list, done, o = {}) {
+  list = (Array.isArray(list) ? list : [list]).filter(Boolean);
+  const before = new Map(list.map(t => [t.key, { status: t.status, doneInSlack: t.doneInSlack, keepOpen: t.keepOpen, autoDone: t.autoDone }]));
+  for (const t of list) {
+    t.status = done ? 'done' : (t.agentId ? 'ready' : 'open'); delete t.syncError;
+    if (!o.auto) { t.keepOpen = !done; if (!done) t.autoDone = ''; }
+    if (t.src !== 'dm') t.doneInSlack = done;
+  }
+  saveStasks();
+  const inCanvas = list.filter(t => t.src !== 'dm');
+  if (!stasks.canvasId || !inCanvas.length) return;
+  const items = inCanvas.map(t => JSON.stringify(t.title)).join('\n');
+  const { out } = await runWithTools(`In the Slack canvas ${stasks.canvasId}, set ${inCanvas.length > 1 ? 'these checklist items' : 'the checklist item'} to ${done ? 'checked: "* [x]"' : 'unchecked: "* [ ]"'} (if no line matches exactly, use the one closest in meaning):
+${items}
 1. Call slack_read_canvas to get the current markdown and section_id_mapping.
-2. Find the list section that contains that item. Call slack_update_canvas with sections=[{edit_type:"replace", section_id:<that id>, content:<that section's markdown copied EXACTLY, with only that one item's box changed>}]. Change nothing else.
-If it is already in that state, change nothing. Reply with one word: DONE, or FAILED: <reason>.`, [SL('read_canvas'), SL('update_canvas')], 150000, 'claude-sonnet-5-5');
-  if (!/\bDONE\b/.test(out)) { Object.assign(t, before, { syncError: 'לא הצלחתי לעדכן בסלאק' }); saveStasks(); }
-  else logActivity({ kind: 'stasks', text: `${done ? '✓ סומן כבוצע' : '↺ סומן כפתוח'} בצ׳ק ליסט בסלאק: ${t.title}` });
+2. For each list section that contains one of them, call slack_update_canvas with sections=[{edit_type:"replace", section_id:<that id>, content:<that section's markdown copied EXACTLY, with only those items' boxes changed>}]. Change nothing else.
+If an item is already in that state, leave it. Reply with one word: DONE, or FAILED: <reason>.`, [SL('read_canvas'), SL('update_canvas')], 150000 + 30000 * inCanvas.length, 'claude-sonnet-5-5', 14);
+  if (!/\bDONE\b/.test(out)) { for (const t of inCanvas) { if (o.auto) { t.doneInSlack = false; t.syncError = 'לא סומן בסלאק'; } else Object.assign(t, before.get(t.key), { syncError: 'לא הצלחתי לעדכן בסלאק' }); } saveStasks(); }
+  else for (const t of inCanvas) logActivity({ kind: 'stasks', text: `${done ? (o.auto ? '🧠 זוהה שבוצע וסומן' : '✓ סומן כבוצע') : '↺ סומן כפתוח'} בצ׳ק ליסט בסלאק: ${t.title}${o.auto && t.autoDone ? ' — ' + t.autoDone : ''}` });
 }
 
 // ---------- channels: group conversations where several agents work together ----------
@@ -1297,7 +1333,7 @@ function runTurn(a, prompt, opts = {}) {
     slack.onTurnDone(a, msg);
     a.paused = false; a.act = null;
     if (teach.has(a.id)) { teach.delete(a.id); a.teach = false; }
-    if (a.slackTaskKey) { const t = stasks.tasks?.find(x => x.key === a.slackTaskKey); if (t && t.agentId === a.id && t.status === 'working') { t.status = a.status === 'idle' ? 'ready' : a.status === 'stopped' ? 'open' : 'failed'; t.result = finalText(msg).replace(/\s+/g, ' ').slice(0, 280); saveStasks(); } }
+    if (a.slackTaskKey) { const t = stasks.tasks?.find(x => x.key === a.slackTaskKey); if (t && t.agentId === a.id && t.status === 'working') { t.status = a.status === 'idle' ? 'ready' : a.status === 'stopped' ? 'open' : 'failed'; t.result = finalText(msg).replace(/\s+/g, ' ').slice(0, 280); saveStasks(); if (a.status === 'idle' && Date.now() - (stasks.lastTry || 0) > 20 * 60e3) setTimeout(() => { if (!stSyncing && Date.now() - (stasks.lastTry || 0) > 20 * 60e3) syncSlackTasks('after-bot'); }, 90e3); } }
     if (a.scan) { const n = suggestions.filter(x => x.agentId === a.id).length; if (n) try { host()?.notify?.(`💡 ${n} הצעות חדשות מהצוות`, suggestions.filter(x => x.agentId === a.id).map(x => x.title).join(' · ').slice(0, 140)); } catch {} }
     for (const p of [...pending.values()]) if (p.agentId === a.id && p.kind !== 'role') resolvePending(p.id, { decision: 'deny', message: 'agent finished' });
     const ws = turnWaiters.get(a.id); turnWaiters.delete(a.id);
@@ -1662,9 +1698,9 @@ function runSchedule(s, trigger = 'schedule', scheduledAt = null, ev = null) {
 
 // ---------- event-triggered routines: new email, Slack message, file in a folder, local webhook ----------
 const polling = new Set();
-function runWithTools(prompt, tools, timeout = 180000, model = 'claude-haiku-5-5') {
+function runWithTools(prompt, tools, timeout = 180000, model = 'claude-haiku-5-5', maxTurns = 10) {
   return new Promise(resolve => {
-    const child = spawn(CLAUDE_BIN, ['-p', '--model', model, '--permission-mode', 'dontAsk', '--allowedTools', ['ToolSearch', ...tools].join(','), '--no-session-persistence', '--max-turns', '10'], { cwd: WORKSPACES, env: childEnv });
+    const child = spawn(CLAUDE_BIN, ['-p', '--model', model, '--permission-mode', 'dontAsk', '--allowedTools', ['ToolSearch', ...tools].join(','), '--no-session-persistence', '--max-turns', String(maxTurns)], { cwd: WORKSPACES, env: childEnv });
     let out = '', err = '';
     const t = setTimeout(() => child.kill('SIGTERM'), timeout);
     child.stdout.on('data', b => { out += b; });

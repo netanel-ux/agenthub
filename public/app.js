@@ -832,33 +832,49 @@ function suggHTML() {
   return `<div class="dash-sec"><div class="sec-h"><b>💡 הצעות בשבילך</b><span>${scan ? '<i class="spin"></i> הצוות סורק מיילים, יומן וסלאק…' : list.length ? `${list.length} דברים שהצוות יכול להוריד ממך` : pa.enabled ? `הסריקה הבאה ${pa.time || '08:10'}` : ''}</span><span style="flex:1"></span>${scan ? `<button class="mini" data-open="${scan.id}">צפה</button>` : '<button class="mini" data-scan>סרוק עכשיו</button>'}</div>
     ${list.map(suggCardHTML).join('') || (scan ? '' : '<div class="hint-line" style="text-align:start;margin:0">אין הצעות פתוחות. כל בוקר הצוות עובר על המיילים, היומן והסלאק ומציע דברים שאפשר לקחת ממך.</div>')}</div>`;
 }
-/* ---- Slack tasks: Claude's daily checklist ---- */
-const ST_STATUS = { working: '🤖 עובד על זה', ready: '✓ הבוט סיים — בדוק', failed: '⚠️ נתקע', done: '' };
+/* ---- Slack tasks: Claude's daily checklist, with a brain ---- */
+const ST_KIND = { reply: '💬 מחכים לתשובה שלך', decide: '⚖️ החלטה שלך', meet: '📅 פגישה', watch: '👀 מעקב', waiting: '⏳ מחכה לאחרים' };
 function stRowHTML(t) {
   const p = personaOf(t.personaId), open = S.stEdit === t.id, a = t.agentId && S.agents.find(x => x.id === t.agentId);
-  const done = t.status === 'done';
+  const done = t.status === 'done', stale = t.status === 'stale', closed = done || stale, mon = t.kind === 'watch' || t.kind === 'waiting';
   const st = t.status === 'working' ? `<span class="st-badge working"><i class="spin"></i> ${p ? esc(p.name) : 'בוט'} עובד על זה</span>`
     : t.status === 'ready' ? `<span class="st-badge ready">✓ ${p ? esc(p.name) : 'הבוט'} סיים</span>`
-    : t.status === 'failed' ? '<span class="st-badge failed">⚠️ נתקע</span>' : t.who === 'you' && !done ? '<span class="st-badge you">רק אתה</span>' : '';
-  const go = done ? '' : t.status === 'working' || t.status === 'ready' || t.status === 'failed'
+    : t.status === 'failed' ? '<span class="st-badge failed">⚠️ נתקע</span>' : closed ? '' : t.who === 'you' && !mon ? '<span class="st-badge you">רק אתה</span>' : '';
+  const chips = closed ? '' : `${t.due ? `<span class="st-badge due ${t.priority === 1 ? 'hot' : ''}">⏰ ${esc(t.due)}</span>` : ''}${ST_KIND[t.kind] && !mon ? `<span class="st-badge">${ST_KIND[t.kind]}</span>` : ''}${t.src === 'dm' ? '<span class="st-badge" title="עלה בשיחה שלך עם Claude בסלאק ולא בצ׳ק ליסט">💬 מהשיחה</span>' : ''}`;
+  const label = mon ? 'תבדוק מה המצב' : t.who === 'bot' ? 'תטפל בזה' : 'תכין לי';
+  const go = closed ? '' : t.status === 'working' || t.status === 'ready' || t.status === 'failed'
     ? `${a ? `<button class="mini" data-open="${a.id}">פתח</button>` : ''}${t.status !== 'working' ? `<button class="mini ghost" data-st-edit>שוב</button>` : ''}`
-    : `<button class="mini st-go ${t.who === 'bot' ? 'bot' : ''}" data-st-run title="${p ? esc(p.name) + ' יטפל בזה' : 'בוט כללי יטפל בזה'}${t.who === 'you' ? ' — יכין לך מה שאפשר' : ''}">${p ? personaAvatar(p, 18) : '🤖'} ${t.who === 'bot' ? 'תטפל בזה' : 'תכין לי'}</button><button class="mini ghost" data-st-edit title="בחר בוט / הוסף הנחיה">⋯</button>`;
-  return `<div class="stask ${done ? 'done' : ''} ${t.status}" data-st="${t.id}">
+    : `<button class="mini st-go ${t.who === 'bot' || mon ? 'bot' : ''}" data-st-run title="${p ? esc(p.name) + ' יטפל בזה' : 'בוט כללי יטפל בזה'}${t.who === 'you' && !mon ? ' — יכין לך מה שאפשר' : ''}">${p ? personaAvatar(p, 18) : '🤖'} ${label}</button><button class="mini ghost" data-st-edit title="בחר בוט / הוסף הנחיה">⋯</button>`;
+  const info = t.result && !closed ? `<div class="st-res" dir="auto">${esc(t.result)}</div>`
+    : closed ? (t.autoDone || t.evidence ? `<div class="st-ev" dir="auto">🧠 ${esc(t.autoDone || t.evidence)}</div>` : '')
+    : (t.why || t.next) ? `${t.why ? `<div class="st-why" dir="auto">${esc(t.why)}</div>` : ''}${t.next ? `<div class="st-next" dir="auto"><b>הצעד הבא:</b> ${esc(t.next)}</div>` : ''}`
+    : t.detail ? `<div class="st-d" dir="auto">${esc(t.detail)}</div>` : '';
+  return `<div class="stask ${closed ? 'done' : ''} ${t.status} ${t.priority === 1 && !closed ? 'p1' : ''}" data-st="${t.id}">
     <button class="st-check ${done ? 'on' : ''}" data-st-done title="${done ? 'סמן כלא בוצע' : 'סמן כבוצע (מתעדכן גם בסלאק)'}">${done ? '✓' : ''}</button>
-    <div class="st-body"><div class="st-t" dir="auto">${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener">${esc(t.title)}</a>` : esc(t.title)} ${st}${t.syncError ? `<span class="st-badge failed">${esc(t.syncError)}</span>` : ''}</div>
-      ${t.result && !done ? `<div class="st-res" dir="auto">${esc(t.result)}</div>` : t.detail && !done ? `<div class="st-d" dir="auto">${esc(t.detail)}</div>` : ''}
+    <div class="st-body"><div class="st-t" dir="auto">${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener">${esc(t.title)}</a>` : esc(t.title)} ${st}${chips}${t.syncError ? `<span class="st-badge failed">${esc(t.syncError)}</span>` : ''}</div>
+      ${info}
       ${open ? `<div class="st-edit"><select class="inp" data-st-p style="width:auto"><option value="">🤖 בוט כללי</option>${S.personas.map(pp => `<option value="${pp.id}" ${pp.id === t.personaId ? 'selected' : ''}>${esc(pname(pp))}</option>`).join('')}</select><input class="inp" data-st-extra dir="auto" placeholder="הנחיה נוספת (לא חובה) — למשל: רק תכין טיוטה"><button class="mini go" data-st-run>שלח</button></div>` : ''}</div>
     <div class="st-acts">${go}</div></div>`;
 }
+document.addEventListener('toggle', e => { if (e.target.matches?.('[data-st-watch]')) S.stWatch = e.target.open; }, true);
 function stasksHTML() {
   const x = S.stasks || {}, c = x.conf || {};
   if (c.enabled === false) return '';
-  const tasks = x.tasks || [], open = tasks.filter(t => t.status !== 'done'), done = tasks.filter(t => t.status === 'done');
-  const secs = [...new Set(open.map(t => t.section || ''))];
-  const head = `<div class="sec-h"><b>📋 המשימות שלי</b><span>${x.syncing ? '<i class="spin"></i> קורא את הצ׳ק ליסט מסלאק…' : tasks.length ? `${open.length} פתוחות · ${done.length} בוצעו · מהצ׳ק ליסט של Claude בסלאק${x.date ? ' (' + esc(x.date) + ')' : ''}${x.syncedAt ? ' · עודכן ' + fmtWhen(x.syncedAt) : ''}` : 'הצ׳ק ליסט היומי ש‑Claude מנהל לך בסלאק'}</span><span style="flex:1"></span>${x.syncing ? '' : '<button class="mini" data-st-sync>סנכרן</button>'}</div>`;
+  const tasks = x.tasks || [], pr = t => t.priority || 2, byP = (a, b) => pr(a) - pr(b) || (b.status === 'working') - (a.status === 'working');
+  const open = tasks.filter(t => t.status !== 'done' && t.status !== 'stale'), done = tasks.filter(t => t.status === 'done'), stale = tasks.filter(t => t.status === 'stale');
+  const mon = t => t.kind === 'watch' || t.kind === 'waiting';
+  const act = open.filter(t => !mon(t)).sort(byP), watch = open.filter(mon).sort(byP);
+  const now = act.filter(t => pr(t) === 1), rest = act.filter(t => pr(t) !== 1);
+  const auto = done.filter(t => t.autoDone).length;
+  const head = `<div class="sec-h"><b>📋 המשימות שלי</b><span>${x.syncing ? '<i class="spin"></i> עובר על הצ׳ק ליסט, השיחה עם Claude, השרשורים והיומן…' : tasks.length ? `${act.length} לטיפול${watch.length ? ` · ${watch.length} במעקב` : ''} · ${done.length} בוצעו${auto ? ` (${auto} זוהו לבד)` : ''}${x.syncedAt ? ' · עודכן ' + fmtWhen(x.syncedAt) : ''}` : 'הצ׳ק ליסט היומי ש‑Claude מנהל לך בסלאק'}</span><span style="flex:1"></span>${x.syncing ? '' : '<button class="mini" data-st-sync>סנכרן</button>'}</div>`;
+  const grp = (title, list, cls = '') => list.length ? `<div class="st-sec ${cls}">${title}</div>${list.map(stRowHTML).join('')}` : '';
+  const LIM = S.stAll ? 999 : 6, restShown = rest.slice(0, Math.max(0, LIM - now.length)), hidden = rest.length - restShown.length;
   const body = !tasks.length ? `<div class="hint-line" style="text-align:start;margin:0">${x.error ? '⚠️ ' + esc(x.error) : x.syncing ? '' : 'עוד לא סונכרן. לחץ "סנכרן" — אקרא את המשימות מה‑DM שלך עם Claude בסלאק.'}</div>`
-    : (() => { let n = 0; const LIM = S.stAll ? 999 : 7; const html = secs.map(sec => { const rows = open.filter(t => (t.section || '') === sec).filter(() => n++ < LIM); return rows.length ? `${sec ? `<div class="st-sec">${esc(sec)}</div>` : ''}${rows.map(stRowHTML).join('')}` : ''; }).join(''); return html + (open.length > 7 ? `<button class="st-more" data-st-all>${S.stAll ? 'הצג פחות' : `עוד ${open.length - 7} משימות`}</button>` : ''); })()
-      + (done.length ? `<details class="st-donebox"><summary>✓ ${done.length} בוצעו</summary>${done.map(stRowHTML).join('')}</details>` : '')
+    : grp('🔥 קודם כל — היום', now, 'hot') + grp(now.length ? 'אחר כך' : 'לטיפול', restShown)
+      + (hidden > 0 ? `<button class="st-more" data-st-all>עוד ${hidden} משימות</button>` : S.stAll && act.length > 6 ? '<button class="st-more" data-st-all>הצג פחות</button>' : '')
+      + (watch.length ? `<details class="st-donebox" ${S.stWatch ? 'open' : ''} data-st-watch><summary>👀 ${watch.length} במעקב — לא דורשות ממך כלום כרגע</summary>${watch.map(stRowHTML).join('')}</details>` : '')
+      + (stale.length ? `<details class="st-donebox"><summary>💤 ${stale.length} כבר לא רלוונטיות</summary>${stale.map(stRowHTML).join('')}</details>` : '')
+      + (done.length ? `<details class="st-donebox"><summary>✓ ${done.length} בוצעו${auto ? ` · 🧠 ${auto} זוהו לבד` : ''}</summary>${done.map(stRowHTML).join('')}</details>` : '')
       + (x.error ? `<div class="hint-line" style="text-align:start;margin:6px 0 0">⚠️ ${esc(x.error)}</div>` : '');
   return `<div class="dash-sec stasks">${head}${body}</div>`;
 }
@@ -2099,7 +2115,7 @@ $('#main').addEventListener('click', async e => {
   if (t.matches('[data-st-run],[data-st-edit],[data-st-done]')) {
     const row = t.closest('[data-st]'), id = row.dataset.st, task = (S.stasks.tasks || []).find(x => x.id === id); if (!task) return;
     if (t.matches('[data-st-edit]')) { S.stEdit = S.stEdit === id ? null : id; return renderDash(); }
-    if (t.matches('[data-st-done]')) { const on = task.status !== 'done'; task.status = on ? 'done' : (task.agentId ? 'ready' : 'open'); renderDash(); try { await api('/api/stasks/' + id, { method: 'POST', body: { action: on ? 'done' : 'undo' } }); toast(on ? '✓ סומן — מתעדכן גם בצ׳ק ליסט בסלאק' : 'סומן כפתוח'); } catch (er) { toast(er.message); } return; }
+    if (t.matches('[data-st-done]')) { const on = task.status !== 'done'; task.status = on ? 'done' : (task.agentId ? 'ready' : 'open'); if (!on) task.autoDone = ''; renderDash(); try { await api('/api/stasks/' + id, { method: 'POST', body: { action: on ? 'done' : 'undo' } }); toast(on ? '✓ סומן — מתעדכן גם בצ׳ק ליסט בסלאק' : 'סומן כפתוח'); } catch (er) { toast(er.message); } return; }
     const sel = row.querySelector('[data-st-p]'), ex = row.querySelector('[data-st-extra]');
     t.disabled = true;
     try { const r = await api('/api/stasks/' + id, { method: 'POST', body: { action: 'run', ...(sel ? { personaId: sel.value || null } : {}), ...(ex && ex.value.trim() ? { extra: ex.value.trim() } : {}) } }); S.stEdit = null; upsertSummary(r.agent); toast(S.stasks.conf?.notify !== false ? 'יצא לדרך ✓ — התשובה תגיע גם לסלאק שלך' : 'יצא לדרך ✓'); } catch (er) { toast(er.message); t.disabled = false; }

@@ -1273,3 +1273,14 @@ body.easy .bub,body.easy .md{line-height:1.7}
 :root[data-theme=light] .mini.st-go.bot{color:var(--acc-t)}
 :root[data-theme=light] .filechips button.sel{color:var(--text)}
 :root[data-theme=light] .hero-face .bav .face-g, :root[data-theme=light] .bav svg{filter:none}
+
+/* v1.33 smart tasks */
+.stasks .st-sec.hot{color:#f0a35b}
+.stask.p1{border-color:rgba(240,163,91,.45)}
+.st-why{font-size:12.5px;color:var(--text2);margin-top:3px;line-height:1.45}
+.st-next{font-size:12.5px;color:var(--muted);margin-top:2px;line-height:1.45}
+.st-next b{font-weight:600;color:var(--text2)}
+.st-ev{font-size:12px;color:var(--muted);margin-top:2px}
+.st-badge.due.hot{background:rgba(240,163,91,.16);color:#f0a35b}
+:root[data-theme=light] .st-badge.due.hot,:root[data-theme=light] .stasks .st-sec.hot{color:#b4600f}
+.st-why,.st-next{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
