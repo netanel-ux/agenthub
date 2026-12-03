@@ -1633,7 +1633,7 @@ function renderAgent() {
 /* the bot's face, big and centered; what it does or says comes out of it in a speech bubble */
 function heroHTML(a) {
   const p = personaOf(a.personaId), sum = S.agents.find(x => x.id === a.id) || a;
-  return `<div class="hero" id="hero"><div class="hero-in"><div class="hero-face" id="heroFace" data-state="${stateOfTask(sum)}">${avatarHTML(p, stateOfTask(sum), 104)}</div><div class="hero-name" dir="auto">${esc(p.name)}</div><div class="hero-say" id="heroSay" dir="auto"></div></div></div><div class="hero-space"></div>`;
+  return `<div class="hero" id="hero"><div class="hero-in"><div class="hero-face" id="heroFace" data-state="${stateOfTask(sum)}">${avatarHTML(p, stateOfTask(sum), 104)}</div><div class="hero-name" dir="auto">${esc(p.name)}</div><div class="hero-say" id="heroSay" dir="auto"></div><div class="hero-plan" id="heroPlan"></div></div></div><div class="hero-space"></div>`;
 }
 const lastLine = t => { const l = String(t).replace(/[#*_`>|]/g, '').split('\n').map(x => x.trim()).filter(Boolean).at(-1) || ''; return l.length > 150 ? '…' + l.slice(-150) : l; };
 const firstSentence = t => { const x = String(t).replace(/[#*_`>|]/g, '').replace(/\s+/g, ' ').trim(); const m = x.match(/^.{12,160}?[.!?…](\s|$)/); return m ? m[0].trim() : x.length > 160 ? x.slice(0, 157) + '…' : x; };
@@ -1650,7 +1650,7 @@ function heroSayText(a) {
       const pl = planOf(m), cur = pl && (pl.steps.findIndex(x => x.st === 'doing') + 1 || pl.steps.findIndex(x => x.st === 'todo') + 1);
       if (lastB?.type === 'tool' && /task_plan$/.test(lastB.name)) return '📋 בניתי תוכנית — מתחיל';
       if (lastB?.type === 'tool' && lastB.result == null && /agent-hub__(delegate|ask_teammate)$/.test(lastB.name)) { const t = findPer(lastB.input?.agent); return /delegate$/.test(lastB.name) ? `🤝 העברתי ל${t?.name || 'עמית'} — מחכה לו` : `🤔 בודק עם ${t?.name || 'הצוות'}…`; }
-      if (pl && cur && lastB?.type === 'tool') return `שלב ${cur}/${pl.steps.length}: ${pl.steps[cur - 1].text.slice(0, 60)}`;
+      if (pl && cur && lastB?.type === 'tool') return /task_step$/.test(lastB.name) ? `עובר לשלב ${cur}…` : verbOf(lastB.name) + '…'; // the step itself is on the pinned plan card
       if (lastB?.type === 'tool') return verbOf(lastB.name) + '…';
       if (m.thinking) return '🤔 חושב…';
     }
@@ -1659,6 +1659,30 @@ function heroSayText(a) {
   if (S.heroSaid?.id === a.id && Date.now() - S.heroSaid.ts < 7000) return S.heroSaid.text;
   return '';
 }
+// The plan of a running task stays pinned under the face (live), so you never scroll to find where the bot is
+function runningPlan(a) {
+  if (a?.status !== 'running') return null;
+  const m = a.messages.at(-1); if (m?.role !== 'assistant') return null;
+  const pl = planOf(m); return pl?.steps.length ? pl : null;
+}
+function heroPlanHTML(pl) {
+  const n = pl.steps.length, d = pl.steps.filter(x => x.st === 'done' || x.st === 'skipped').length;
+  let k = pl.steps.findIndex(x => x.st === 'doing'); if (k < 0) k = pl.steps.findIndex(x => x.st === 'todo' || x.st === 'blocked');
+  const open = !$('#main')?.classList.contains('hero-mini') && (S.hpOpen ?? innerHeight >= 760);
+  const ic = { todo: '<i class="pl-o"></i>', doing: '<i class="spin p"></i>', done: '✓', skipped: '–', blocked: '!' };
+  const head = k < 0 ? `<b>✓ כל ${n} השלבים בוצעו</b><span class="hp-cur">מסכם את התשובה…</span>` : `<b>שלב ${k + 1} מתוך ${n}</b><span class="hp-cur" dir="auto">${esc(pl.steps[k].text)}</span>`;
+  return `<div class="hp${open ? ' open' : ''}"><button class="hp-h" data-hp title="${open ? 'הסתר את השלבים' : 'הצג את כל השלבים'}">📋 ${head}<span class="pl-bar"><i style="width:${Math.round(100 * d / n)}%"></i></span><span class="hp-chev">▾</span></button>
+    ${open ? `<div class="hp-b">${pl.goal ? `<div class="pl-goal" dir="auto">🎯 ${esc(pl.goal)}</div>` : ''}<ol>${pl.steps.map(x => `<li class="${x.st}"><span class="pl-i">${ic[x.st] || ic.todo}</span><span dir="auto">${esc(x.text)}${x.note ? `<small dir="auto">${esc(x.note)}</small>` : ''}</span></li>`).join('')}</ol></div>` : ''}</div>`;
+}
+function updateHeroPlan(a) {
+  const el = $('#heroPlan'), main = $('#main'); if (!el || !main) return;
+  const pl = runningPlan(a), html = pl ? heroPlanHTML(pl) : '';
+  if (el._html !== html) { el._html = html; el.innerHTML = html; }
+  main.classList.toggle('has-plan', !!pl);
+  const sp = document.querySelector('.hero-space'), hin = document.querySelector('.hero-in');
+  if (sp) sp.style.height = pl && hin ? Math.max(0, hin.offsetHeight - 24) + 'px' : '';
+}
+addEventListener('click', e => { if (!e.target.closest?.('[data-hp]')) return; S.hpOpen = !$('#heroPlan .hp')?.classList.contains('open'); if ($('#main')?.classList.contains('hero-mini')) S.hpOpen = true; const el = $('#heroPlan'); if (el) el._html = null; updateHeroPlan(S.current); });
 function updateHero() {
   const a = S.current; if (!isChat(a) || S.view !== 'agent') return;
   const face = $('#heroFace'), say = $('#heroSay'); if (!face || !say) return;
@@ -1674,6 +1698,7 @@ function updateHero() {
   const txt = heroSayText(a);
   if (say.textContent !== txt) { say.textContent = txt; say.classList.remove('in'); void say.offsetWidth; }
   say.classList.toggle('in', !!txt); say.classList.toggle('busy', a.status === 'running');
+  updateHeroPlan(a);
 }
 function heroTalk() { const f = $('#heroFace .bav'); if (!f) return; f.classList.add('x-talk'); clearTimeout(f._tk); f._tk = setTimeout(() => f.classList.remove('x-talk'), 450); }
 

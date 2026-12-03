@@ -1158,3 +1158,31 @@ body.easy .bub,body.easy .md{line-height:1.7}
 /* v1.30 work diary */
 .diary-row .tt{display:flex;flex-direction:column;gap:2px;align-items:flex-start}
 .diary-out{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+
+/* v1.31 plan pinned under the face while the bot works */
+#main.has-plan .hero-in{height:auto;padding-bottom:34px}
+#main.has-plan .msg.bot.running .plan{display:none}
+.hero-plan{pointer-events:auto;width:min(520px,92%);margin-top:12px}
+.hero-plan:empty{display:none}
+.hp{border:1px solid var(--line2);border-radius:14px;background:rgba(22,22,27,.96);box-shadow:0 10px 30px rgba(0,0,0,.5);overflow:hidden}
+.hp-h{display:flex;align-items:center;gap:8px;width:100%;padding:9px 12px;font-size:13.5px;text-align:start;color:var(--text)}
+.hp-h b{white-space:nowrap}
+.hp-cur{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+.hp-h .pl-bar{flex:0 0 70px;height:4px;border-radius:99px;background:var(--line);overflow:hidden}
+.hp-h .pl-bar i{display:block;height:100%;background:#0aac23;border-radius:99px;transition:width .4s}
+.hp-chev{color:var(--muted);transition:transform .2s}
+.hp.open .hp-chev{transform:rotate(180deg)}
+.hp-b{max-height:30vh;overflow:auto;border-top:1px solid var(--line);padding-top:8px}
+.hp-b .pl-goal{padding:0 12px 6px;font-size:13px}
+.hp-b ol{list-style:none;margin:0;padding:0 12px 10px;display:flex;flex-direction:column;gap:5px}
+.hp-b li{display:flex;gap:9px;align-items:flex-start;font-size:13px;line-height:1.45;color:var(--muted)}
+.hp-b li.doing{color:var(--text);font-weight:500}
+.hp-b li.done{color:var(--text)}
+.hp-b li.done .pl-i{color:#0aac23}
+.hp-b li.blocked .pl-i{color:#eb6263}
+.hp-b li small{display:block;color:var(--muted);font-size:12px}
+.hp-b .pl-i{flex:0 0 16px;display:grid;place-items:center;height:19px}
+.hero-mini .hero-plan{margin-top:4px}
+.hero-mini.has-plan .hero-in{padding-bottom:16px}
+.hp-b .pl-i{font-weight:600}
+.hp-b .pl-o{display:inline-block;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--line2)}
