@@ -1391,3 +1391,37 @@ body.easy .bub,body.easy .md{line-height:1.7}
 /* system notes: one short line, full text on hover */
 [data-simple=on] .tnote{max-width:min(560px,80%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-simple=on] .tnote:hover{white-space:normal}
+
+/* ═══ v1.39 — new logo, Home always one tap away, search pill, favourite bots, solid user bubbles ═══ */
+.logo{background:none;border:0;color:inherit;font:inherit;cursor:pointer;padding:0;text-align:start}
+.logo img{width:24px;height:24px;border-radius:7px;flex:none}
+.side-search,.side-bottom{display:none}
+[data-simple=on] #srchBtn{display:none}
+[data-simple=on] .side-search{display:flex;align-items:center;gap:8px;margin:2px 12px 8px;padding:9px 12px;border-radius:12px;background:rgba(var(--ink-rgb),.06);border:0;color:var(--muted);font:inherit;font-size:14px;cursor:pointer;text-align:start}
+[data-simple=on] .side-search:hover{background:rgba(var(--ink-rgb),.09);color:var(--text)}
+.side-search span{flex:1}
+.side-search kbd{font:inherit;font-size:11px;color:var(--dim);border:1px solid var(--line2);border-radius:6px;padding:0 5px}
+[data-simple=on] .side-bottom{display:block;border-top:1px solid var(--line);padding:8px}
+.side-bottom button{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border-radius:12px;background:none;border:0;color:var(--text2,var(--text));font:inherit;font-size:14px;cursor:pointer;text-align:start}
+.side-bottom button:hover,.side-bottom button.on{background:rgba(var(--ink-rgb),.06)}
+.cl-av.home{background:linear-gradient(135deg,#A78BFA,#5B6CF6);color:#fff}
+.item.cl.home-row{margin-bottom:2px}
+
+/* favourite bots on Home */
+.favs{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:22px auto 4px;max-width:900px}
+.fav{display:flex;flex-direction:column;align-items:center;gap:7px;width:92px;padding:10px 4px;border-radius:16px;background:none;border:0;color:var(--text);font:inherit;cursor:pointer;transition:background .15s,transform .15s var(--ease)}
+.fav:hover{background:rgba(var(--ink-rgb),.05);transform:translateY(-2px)}
+.fav-av{position:relative;width:58px;height:58px;display:grid;place-items:center}
+.fav-av .bav{--s:58px}
+.fav.add .fav-av{border-radius:50%;border:1.5px dashed var(--line2);color:var(--muted)}
+.fav.add:hover .fav-av{color:var(--text);border-color:var(--muted)}
+.fav-nm{font-size:12.5px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text2,var(--text))}
+.fav.add .fav-nm{color:var(--muted)}
+.fav-dot{position:absolute;bottom:2px;inset-inline-end:2px;width:14px;height:14px;border-radius:50%;border:2.5px solid var(--bg)}
+.fav-dot.live{background:var(--green)}.fav-dot.warn{background:var(--amber)}
+
+/* user bubble = solid, like iMessage; bot bubble = soft grey */
+[data-simple=on] .msg.user .bubble{background:var(--accent);color:var(--on-accent,#000);border-color:transparent}
+[data-simple=on] .msg.user .bubble a{color:inherit;text-decoration:underline}
+.side .list{min-height:0}.side-bottom,.side-search{flex:none}
+.app{height:100%}

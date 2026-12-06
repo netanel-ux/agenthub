@@ -563,7 +563,9 @@ function chatListHTML() {
   rows.sort((x, y) => y.t - x.t);
   const gen = S.agents.filter(a => !a.personaId && !a.channelId);
   const pend = S.pending.length;
-  return `${pend ? `<button class="item cl pin" data-nav="pending"><span class="cl-av warn">✋</span><span class="cl-b"><span class="cl-top"><span class="nm">צריך אותך</span></span><span class="cl-bot"><span class="cl-l">${pend === 1 ? 'בוט אחד מחכה לתשובה' : pend + ' בוטים מחכים לתשובה'}</span><span class="cl-n warn">${pend}</span></span></span></button>` : ''}
+  const openTasks = (S.stasks?.tasks || []).filter(t => t.status !== 'done' && t.status !== 'stale' && t.kind !== 'watch' && t.kind !== 'waiting').length;
+  const homeRow = `<button class="item cl home-row ${S.view === 'home' ? 'active' : ''}" data-nav="home"><span class="cl-av home"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg></span><span class="cl-b"><span class="cl-top"><span class="nm">בית</span></span><span class="cl-bot"><span class="cl-l">${openTasks ? `היום שלך · ${openTasks} משימות פתוחות` : 'היום שלך במבט אחד'}</span></span></span></button>`;
+  return `${homeRow}${pend ? `<button class="item cl pin" data-nav="pending"><span class="cl-av warn">✋</span><span class="cl-b"><span class="cl-top"><span class="nm">צריך אותך</span></span><span class="cl-bot"><span class="cl-l">${pend === 1 ? 'בוט אחד מחכה לתשובה' : pend + ' בוטים מחכים לתשובה'}</span><span class="cl-n warn">${pend}</span></span></span></button>` : ''}
     ${rows.map(r => r.html).join('') || `<button class="item" data-addp style="color:var(--muted)"><span class="em">+</span><span class="t">הגדר בוט ראשון</span></button>`}
     ${gen.length ? `<div class="item cl ${S.view === 'general' ? 'active' : ''}" data-general role="button" tabindex="0"><span class="cl-av">🤖</span><span class="cl-b"><span class="cl-top"><span class="nm">משימות בלי בוט</span></span><span class="cl-bot"><span class="cl-l">${gen.length} שיחות</span></span></span></div>` : ''}
     <button class="cl-add" data-addp>+ בוט חדש</button>`;
@@ -934,6 +936,11 @@ function dashHTML() {
   const feed = done.length ? `<div class="dash-sec feed-sec"><div class="sec-h"><b>מה טופל</b></div><div class="feed">${done.map(a => { const p = personaOf(a.personaId); return `<button class="trow" data-open="${a.id}">${avatarHTML(p, stateOfTask(a), 24)}<span class="tt" dir="auto">${p ? esc(p.name) + ' · ' : ''}${esc(a.title)}</span><span class="pv" dir="auto">${esc(a.preview || '')}</span><span class="tm">${fmtWhen(a.updatedAt)}</span></button>`; }).join('')}</div></div>` : '';
   return brief + team + suggHTML() + stasksHTML() + feed;
 }
+// simple view: the team as a row of big faces (tap = open the chat), like the top of a messaging app
+function favsHTML() {
+  const ps = byRecent(S.personas).slice(0, 7);
+  return `<div class="favs">${ps.map(p => { const st = presence(p.id).state, busy = ['working', 'thinking'].includes(st), wait = st === 'waiting'; return `<button class="fav" data-pid="${p.id}" title="${esc(roleLine(p))}"><span class="fav-av">${personaAvatar(p, 58)}${busy ? '<i class="fav-dot live"></i>' : wait ? '<i class="fav-dot warn"></i>' : ''}</span><span class="fav-nm" dir="auto">${esc(p.name)}</span></button>`; }).join('')}<button class="fav add" data-addp><span class="fav-av"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span><span class="fav-nm">בוט חדש</span></button></div>`;
+}
 function renderDash() { const d = $('#dash'); if (d && S.view === 'home') { const typing = typingInPending('#dash .pcard') || (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) && document.activeElement.closest('.sugg, .stask')); if (!typing) d.innerHTML = dashHTML(); } }
 function renderHome() {
   S.view = 'home'; S.current = null; S.personaView = null;
@@ -943,6 +950,7 @@ function renderHome() {
     ${S.claudeFound === false ? '<div class="warn">לא נמצא Claude Code במחשב. התקן אותו מ‑claude.com/claude-code, הרץ <code>claude</code> בטרמינל כדי להתחבר עם החשבון שלך, ואז פתח מחדש את Agent Hub.</div>' : ''}
     <h1 class="home-hi">${greeting()} 👋</h1><div class="home-sub">${S.pending.length ? `יש ${S.pending.length === 1 ? 'דבר אחד' : S.pending.length + ' דברים'} שמחכים לך — למטה` : S.personas.length ? 'מה תרצה שהבוטים יעשו היום?' : 'כתוב מה אתה צריך, או הקם קודם את הצוות שלך'}</div>
     ${composerHTML(true)}
+    ${isSimple() && S.personas.length ? favsHTML() : ''}
     ${S.personas.length ? '' : `<div class="suggest">${SUGGEST.map(s => `<button type="button" dir="auto">${esc(s)}</button>`).join('')}</div>`}
     <div id="dash" style="display:contents">${dashHTML()}</div>
   </div>`;
