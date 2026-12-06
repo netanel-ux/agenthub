@@ -26,6 +26,16 @@ const TOOLS = [
     },
   },
   {
+    name: 'remind_me',
+    description: "Set a reminder for yourself in THIS conversation: at that time you get a message '[⏰ תזכורת…] <note>' and continue. Use it whenever you promise the user to check/follow up later. when = minutes from now (e.g. \"90\") or local date-time \"YYYY-MM-DDTHH:MM\".",
+    inputSchema: { type: 'object', properties: { when: { type: 'string' }, note: { type: 'string', description: 'What to check/do then — self-contained' } }, required: ['when', 'note'] },
+  },
+  {
+    name: 'watch_create',
+    description: 'Set a watcher: a background check (read-only) of a condition every N minutes; when it becomes true this conversation is told and the user gets a notification. For "tell me when X replies / when CPA > 50 / when the status changes".',
+    inputSchema: { type: 'object', properties: { condition: { type: 'string', description: "The condition in the user's words, e.g. 'לירון ענתה בשרשור על הריל'" }, how: { type: 'string', description: 'How to check it: which tool, account/campaign/thread IDs, thresholds' }, every_minutes: { type: 'number', description: 'Default 60, min 15' }, once: { type: 'boolean', description: 'Stop after it fires once (default true)' }, days: { type: 'number', description: 'Keep watching for N days (default 14, max 90)' } }, required: ['condition', 'how'] },
+  },
+  {
     name: 'thread_start',
     description: "Main chat only: open a thread for one task. A worker copy of you does it in parallel inside this chat; its result comes back to you as a message starting '[עדכון מ-thread'. Returns immediately.",
     inputSchema: { type: 'object', properties: { title: { type: 'string', description: 'Short title (2-6 words, user\'s language)' }, task: { type: 'string', description: 'Self-contained task with all needed context' } }, required: ['title', 'task'] },
@@ -185,7 +195,7 @@ const TOOLS = [
   {
     name: 'goal_update',
     description: "Record progress on one of the user's goals (listed in your instructions with [id]): a short note on what moved, or a blocker. Set done=true only when the goal is actually achieved.",
-    inputSchema: { type: 'object', properties: { goal: { type: 'string', description: 'Goal id' }, note: { type: 'string' }, done: { type: 'boolean' } }, required: ['goal', 'note'] },
+    inputSchema: { type: 'object', properties: { goal: { type: 'string', description: 'Goal id' }, note: { type: 'string' }, value: { type: 'number', description: 'Optional: the current value of the goal metric, if the goal has one and you measured it' }, done: { type: 'boolean' } }, required: ['goal', 'note'] },
   },
   {
     name: 'approval_prompt',
@@ -227,6 +237,8 @@ async function call(name, args = {}) {
       if (r.previous) return `You asked the user a very similar question on ${new Date(r.previous.ts).toLocaleDateString('he-IL')}: "${r.previous.q}"\nThe user answered: "${r.previous.a}"\nUse that answer unless the situation clearly changed. If it did change, ask again with ask_human and force: true.`;
       return r.answer ? `The user answered: ${r.answer}` : 'The user dismissed the question without answering. Use your best judgment.';
     }
+    case 'remind_me': return (await hub('remind_me', args)).text;
+    case 'watch_create': return (await hub('watch_create', args)).text;
     case 'thread_start': return (await hub('thread_start', args)).text;
     case 'thread_message': return (await hub('thread_message', args)).text;
     case 'list_agents': return JSON.stringify((await hub('agents', {})).agents, null, 1);

@@ -181,6 +181,7 @@ const AGENT_PROMPT = [
   '2. Know what you already know: your lessons and playbooks (below), the team facts, the user profile, your notes. If the user refers to something earlier — recall.',
   '3. Find the gaps: list what you do not know yet. A tool can answer it → check it. Only the user can answer it (what they meant, a preference, a business choice, which of several options, a target / number / recipient / date / account that is not written anywhere) → ASK the user, do not guess. Ask early, before doing the work: ONE ask_human with all your questions, numbered, each with short options and your recommendation. In a teammate\'s domain → ask_teammate.',
   '4. Never guess. No invented numbers, names, IDs, dates, recipients, targets, and no silent "probably" assumptions. If something small must be assumed to move on, say it explicitly in the answer.',
+  'Keep your word: if you tell the user you will check/follow up/come back later ("אבדוק מחר", "אעדכן כשיגיע"), call mcp__agent-hub__remind_me right then — never promise without it. If the user asks to be told WHEN something happens (a reply arrives, a number crosses a line, a status changes), set a watcher with mcp__agent-hub__watch_create (condition in their words, how to check, how often) instead of promising to look.',
   '5. Plan: anything with more than ~3 steps → call task_plan (goal, done-when, steps) BEFORE executing. The user sees it as a live checklist. Load it first: ToolSearch "select:mcp__agent-hub__task_plan,mcp__agent-hub__task_step,mcp__agent-hub__ask_human". Small tasks (a quick answer, one or two steps): just do them.',
   '6. Execute step by step and mark progress with task_step. After each important step, check the result (read it back, sanity-check the numbers: do they add up, plausible vs. last period?). If something surprises you or breaks the plan — stop, re-plan, and if it needs a decision, ask.',
   '7. Verify against done-when before you answer: did I answer exactly what was asked? Is every number sourced from a tool, with its date range, currency and timezone? What is the most likely way I am wrong? Anything you could not verify → say so in one clause; never present a guess as a fact.',
@@ -348,6 +349,140 @@ function preview(a) {
   }
   return '';
 }
+// ---------- follow-ups, watchers, morning brief, goal metrics ----------
+const HIDDEN_SRC = ['reflect', 'watch', 'measure', 'brief'];
+const FOLLOW_FILE = path.join(DATA, 'followups.json'), WATCH_FILE = path.join(DATA, 'watchers.json');
+let followups = readJSON(FOLLOW_FILE) || [], watchers = readJSON(WATCH_FILE) || [];
+function saveFollowups() { followups = followups.filter(f => f.status === 'wait' || Date.now() - (f.doneAt || f.createdAt) < 7 * 864e5).slice(-300); writeJSON(FOLLOW_FILE, followups); broadcast({ type: 'followups', followups }); }
+function saveWatchers() { writeJSON(WATCH_FILE, watchers); broadcast({ type: 'watchers', watchers }); }
+const chiefPersona = () => personas.find(p => p.handle === 'chief') || personas.find(p => /ראש מטה|chief of staff/i.test(p.name)) || null;
+const mainConvOf = pid => [...agents.values()].filter(x => x.personaId === pid && isMainConv(x)).sort((x, y) => y.updatedAt - x.updatedAt)[0] || null;
+// send something to a conversation: as the next turn, or queued if it's busy
+function sendTurn(a, prompt, item) {
+  if (!a || !agents.has(a.id)) return false;
+  if (a.status === 'running') { (a.queue ||= []).push({ prompt, ...item }); saveNow(a); emitAgent(a); }
+  else runTurn(a, prompt, item);
+  return true;
+}
+function parseWhen(w) {
+  const now = Date.now(), v = String(w ?? '').trim();
+  if (/^\d+(\.\d+)?$/.test(v)) return now + Number(v) * 60000; // minutes
+  const t = Date.parse(v.length <= 16 && /T|\s/.test(v) ? v.replace(' ', 'T') : v);
+  return Number.isFinite(t) ? t : null;
+}
+function fireFollowups(now) {
+  for (const f of followups) {
+    if (f.status !== 'wait' || f.due > now) continue;
+    f.status = 'done'; f.doneAt = now;
+    const a = agents.get(f.agentId);
+    if (a) sendTurn(a, `[⏰ תזכורת שקבעת לעצמך ${fmtAgo(f.createdAt)}] ${f.note}\nבדוק עכשיו מה המצב ועדכן את המשתמש בקצרה. אם עוד לא הזמן — קבע תזכורת חדשה (remind_me).`, { display: '⏰ ' + f.note, via: 'followup' });
+    logActivity({ kind: 'followup', agentId: f.agentId, personaId: f.personaId, text: '⏰ ' + f.note });
+    saveFollowups();
+  }
+}
+function fmtAgo(t) { const m = Math.round((Date.now() - t) / 60000); return m < 60 ? `לפני ${m} דק׳` : m < 1440 ? `לפני ${Math.round(m / 60)} שעות` : `לפני ${Math.round(m / 1440)} ימים`; }
+// watchers: a hidden worker of the bot checks a condition every N minutes (read-only) and pings the conversation when it's true
+function runWatcher(w) {
+  const p = personaById(w.personaId);
+  let a = w.agentId && agents.get(w.agentId);
+  if (!a) { a = createAgent({ prompt: w.text, title: '🔔 ' + w.text, personaId: p?.id || null, permissionMode: 'auto', source: 'watch', chrome: false }); a.watchId = w.id; w.agentId = a.id; }
+  if (a.status === 'running') return;
+  if ((w.runs || 0) % 15 === 0) a.sessionId = null; // keep the worker's context small
+  w.runs = (w.runs || 0) + 1; w.lastRunAt = Date.now(); saveWatchers();
+  runTurn(a, `[🔔 בדיקת שומר #${w.runs}] התנאי: ${w.text}${w.how ? `\nאיך לבדוק: ${w.how}` : ''}${w.last ? `\nבבדיקה הקודמת (${fmtAgo(w.last.ts)}): ${w.last.summary}` : ''}
+
+בדוק עכשיו אם התנאי מתקיים. קריאה בלבד: אל תשלח, תפרסם, תשנה או תמחק שום דבר. אל תפתח את הדפדפן אלא אם אין דרך אחרת.
+בסוף כתוב שורה אחת אחרונה, JSON בלבד: {"triggered": true|false, "summary": "משפט קצר בעברית: מה מצאת (עם המספר/הפרט המדויק)"}`, { display: `🔔 בדיקה #${w.runs}: ${w.text}`, via: 'watch' });
+}
+function watcherDone(a, msg) {
+  const w = watchers.find(x => x.id === a.watchId); if (!w) return;
+  const out = finalText(msg) || '';
+  let j = null; const m = out.match(/\{[^{}]*"triggered"[^{}]*\}/g); if (m) try { j = JSON.parse(m.at(-1)); } catch {}
+  w.nextAt = Date.now() + Math.max(15, w.every || 60) * 60000;
+  if (!j) { w.last = { ts: Date.now(), summary: a.status === 'idle' ? 'לא הצלחתי לבדוק' : 'הבדיקה נעצרה', error: true }; saveWatchers(); return; }
+  w.last = { ts: Date.now(), summary: String(j.summary || '').slice(0, 300), triggered: !!j.triggered };
+  if (j.triggered) {
+    w.firedAt = Date.now(); w.fires = (w.fires || 0) + 1;
+    if (w.once !== false) w.status = 'fired';
+    const target = agents.get(w.originId) || mainConvOf(w.personaId);
+    if (target) sendTurn(target, `[🔔 השומר "${w.text}" הופעל] ${w.last.summary}\nעדכן את המשתמש ב‑1–2 שורות והצע את הצעד הבא (אם יש משהו לעשות — פתח לו thread / עשה אותו).`, { display: '🔔 ' + w.text, via: 'watch-fire' });
+    try { host()?.notify?.('🔔 ' + w.text, w.last.summary); } catch {}
+    logActivity({ kind: 'watch', personaId: w.personaId, text: `🔔 ${w.text}: ${w.last.summary}` });
+  }
+  if (w.until && Date.now() > w.until && w.status === 'on') w.status = 'ended';
+  saveWatchers();
+}
+function tickWatchers(now) {
+  if (memPressure >= 4 || !claudeFound) return;
+  let started = 0;
+  for (const w of watchers) {
+    if (w.status !== 'on' || (w.nextAt || 0) > now || started >= 2) continue;
+    if (w.until && now > w.until) { w.status = 'ended'; saveWatchers(); continue; }
+    w.nextAt = now + Math.max(15, w.every || 60) * 60000; // re-armed again when it finishes
+    runWatcher(w); started++;
+  }
+}
+// morning brief: one Slack message from the chief of staff with what happened, what's running and what's waiting
+const briefConf = () => ({ enabled: true, time: '08:00', days: [0, 1, 2, 3, 4], slack: true, ...(appSettings.brief || {}) });
+function runBrief(trigger = 'schedule') {
+  const now = Date.now(), since = now - 24 * 3600e3, pn = id => personaById(id)?.name || 'בוט כללי';
+  const vis = a => !HIDDEN_SRC.includes(a.source) && a.source !== 'scan' && !a.member;
+  const done = [...agents.values()].filter(a => vis(a) && a.status !== 'running' && a.updatedAt >= since && a.messages.some(m => m.role === 'assistant' && m.ts >= since)).sort((x, y) => x.updatedAt - y.updatedAt).slice(-25);
+  const running = [...agents.values()].filter(a => vis(a) && a.status === 'running');
+  const pend = [...pending.values()].map(p => `- ${pn(agents.get(p.agentId)?.personaId)}: ${p.kind === 'question' ? p.question : 'מחכה לאישור: ' + String(p.tool_name || '').split('__').pop()}`);
+  const fol = followups.filter(f => f.status === 'wait' && f.due < now + 24 * 3600e3).map(f => `- ${pn(f.personaId)} יחזור ב-${new Date(f.due).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}: ${f.note}`);
+  const fired = watchers.filter(w => (w.firedAt || 0) >= since).map(w => `- 🔔 ${w.text}: ${w.last?.summary || ''}`);
+  const st = (stasks.tasks || []).filter(t => !['done', 'stale'].includes(t.status) && (t.priority || 2) === 1).map(t => `- ${t.title}${t.due ? ' (' + t.due + ')' : ''}`);
+  const gl = goals.filter(g => g.status !== 'done').map(g => { const v = g.values?.at(-1), pv = g.values?.at(-2); return `- ${g.text}${v ? ` — עכשיו ${v.v}${g.metric?.unit ? ' ' + g.metric.unit : ''}${pv ? ` (היה ${pv.v})` : ''}${g.metric?.target != null ? `, יעד ${g.metric.target}` : ''}` : ''}`; });
+  const data = [
+    `## מה טופל ב‑24 השעות האחרונות (${done.length})`, ...done.map(a => `- ${pn(a.personaId)} · ${String(a.title).replace(/^\W+/u, '')}${a.status === 'error' ? ' [נכשל]' : a.status === 'stopped' ? ' [נעצר]' : ''} → ${preview(a).replace(/\s+/g, ' ').slice(0, 160)}`),
+    `## רץ עכשיו (${running.length})`, ...running.map(a => `- ${pn(a.personaId)} · ${a.title}`),
+    `## מחכה למשתמש (${pend.length})`, ...pend,
+    ...(st.length ? ['## משימות דחופות מהצ׳ק ליסט בסלאק', ...st] : []),
+    ...(fol.length ? ['## תזכורות להיום', ...fol] : []),
+    ...(fired.length ? ['## שומרים שהופעלו', ...fired] : []),
+    ...(gl.length ? ['## יעדים', ...gl] : []),
+  ].join('\n');
+  const chief = chiefPersona(), c = briefConf();
+  const prompt = `[☀️ סיכום בוקר] כתוב למשתמש את סיכום הבוקר של כל הצוות, על סמך הנתונים כאן בלבד. בלי כלים, בלי לבדוק כלום.
+סגנון: הודעת וואטסאפ אחת, עד ~12 שורות, עברית, חם וענייני. מבנה: שורת פתיחה קצרה עם התמונה הכללית → מה הושג (2–5 הכי חשובים, לא רשימה של הכול) → ✋ מה מחכה לו (הכי חשוב בראש) → מה רץ/מתוכנן היום → יעדים אם זזו. בלי כותרות Markdown. אם כמעט אין כלום — 2–3 שורות.
+
+${data}`;
+  const a = createAgent({ prompt, title: '☀️ סיכום בוקר', personaId: chief?.id || null, model: 'claude-sonnet-5-5', permissionMode: 'auto', source: 'brief', chrome: false });
+  appSettings.lastBriefAt = now; saveSettings();
+  runTurn(a, prompt, { display: '☀️ סיכום בוקר', via: 'brief', deliver: c.slack ? { slack: 'me' } : null });
+  saveNow(a);
+  logActivity({ kind: 'brief', agentId: a.id, personaId: chief?.id || null, text: '☀️ סיכום בוקר' + (trigger === 'manual' ? ' (ידני)' : '') });
+  return a;
+}
+// goal metrics: once a day the owning bot measures each goal that says how
+function runMeasure(g) {
+  const pid = (g.personaIds || [])[0] || chiefPersona()?.id || null;
+  let a = g.agentId && agents.get(g.agentId);
+  if (!a) { a = createAgent({ prompt: g.text, title: '📈 ' + g.text, personaId: pid, permissionMode: 'auto', source: 'measure', chrome: false }); a.goalId = g.id; g.agentId = a.id; }
+  if (a.status === 'running') return;
+  if ((g.values || []).length % 10 === 0) a.sessionId = null;
+  g.measuredAt = Date.now(); saveGoals();
+  runTurn(a, `[📈 מדידת יעד] היעד: ${g.text}\nמה מודדים ואיך: ${g.metric.how}${g.metric.unit ? `\nיחידה: ${g.metric.unit}` : ''}${g.values?.length ? `\nמדידה קודמת: ${g.values.at(-1).v} (${fmtAgo(g.values.at(-1).ts)})` : ''}
+מדוד עכשיו (קריאה בלבד, אל תשנה ואל תשלח כלום). בסוף שורה אחרונה JSON בלבד: {"value": <מספר>, "note": "משפט קצר: מאיפה המספר ומה השתנה"}`, { display: '📈 מדידה: ' + g.text, via: 'measure' });
+}
+function measureDone(a, msg) {
+  const g = goals.find(x => x.id === a.goalId); if (!g) return;
+  const m = (finalText(msg) || '').match(/\{[^{}]*"value"[^{}]*\}/g); let j = null; if (m) try { j = JSON.parse(m.at(-1)); } catch {}
+  const v = j && Number(String(j.value).replace(/[^\d.\-]/g, ''));
+  if (j && Number.isFinite(v)) { (g.values ||= []).push({ ts: Date.now(), v, note: String(j.note || '').slice(0, 200) }); g.values = g.values.slice(-120); g.measureError = null; }
+  else g.measureError = 'לא הצלחתי למדוד';
+  saveGoals();
+}
+function tickDaily(now) {
+  if (!claudeFound || !PORT_ACTUAL || memPressure >= 4) return;
+  const d = new Date(now), at = (hm) => { const [h, m] = String(hm).split(':').map(Number); return new Date(now).setHours(h, m, 0, 0); };
+  const bc = briefConf();
+  if (bc.enabled && (!bc.days?.length || bc.days.includes(d.getDay()))) { const due = at(bc.time || '08:00'); if (now >= due && now - due < 3 * 3600e3 && (appSettings.lastBriefAt || 0) < due) runBrief('schedule'); }
+  const mdue = at('07:30');
+  for (const g of goals) if (g.status !== 'done' && g.metric?.how && now >= mdue && (g.measuredAt || 0) < mdue && now - mdue < 12 * 3600e3) { runMeasure(g); break; }
+}
+
 // ---------- threads: a bot's chat is one long conversation with a "manager"; each real task runs in its own thread (a sub-agent of the same bot) ----------
 const threadsOn = () => appSettings.threads !== false;
 const isMainConv = a => threadsOn() && !!a.personaId && !a.channelId && !a.parentId && !a.threadOf && !a.scheduleId && !a.scan && ['app', 'parallel'].includes(a.source || 'app');
@@ -367,7 +502,8 @@ This chat is ONE long conversation between you and the user. You stay free to ta
 - Something for an existing thread ("in the X task also…", "change the draft") → mcp__agent-hub__thread_message to that thread instead of a new one.
 - After starting threads reply in 1–2 short lines: what you opened. Don't repeat the task back.
 - A message starting "[עדכון מ-thread" is a worker reporting back. Tell the user what came out in 1–3 short lines (the key result + what's needed from them, if anything). If it was minor, one line. If the result unlocks the next step of something the user asked, start that thread.
-- Load the tools with ToolSearch "select:mcp__agent-hub__thread_start,mcp__agent-hub__thread_message".`;
+- You can also set reminders (remind_me) and watchers (watch_create) yourself — those aren't "work".
+- Load the tools with ToolSearch "select:mcp__agent-hub__thread_start,mcp__agent-hub__thread_message,mcp__agent-hub__remind_me,mcp__agent-hub__watch_create".`;
 
 function summary(a) {
   const { messages, ...rest } = a;
@@ -1348,7 +1484,11 @@ function createAgent(o) {
 function runTurn(a, prompt, opts = {}) {
   if (isMainConv(a) && !opts.wrapUp && !['resume', 'watchdog'].includes(opts.via)) { // manager mode: a nudge the user doesn't see
     if (!opts.display) opts = { ...opts, display: prompt };
-    prompt = opts.via === 'thread'
+    prompt = opts.via === 'thread' && opts.stuck === 1
+      ? `[Manager mode: this thread got STUCK. Don't bounce it to the user yet. Think about why it failed, then try ONCE another way: thread_message to that thread with a different approach (another tool/source, smaller step), or a fresh thread with a better task, or ask a teammate (mcp__agent-hub__ask_teammate) for how they'd do it. Tell the user in one line that you're retrying differently. Only if it's truly blocked on something only the user has (access, a decision) — ask them, specifically.]\n\n${prompt}`
+      : opts.via === 'thread' && opts.stuck > 1
+      ? `[Manager mode: this thread is stuck again after a retry. Stop retrying. Tell the user in 2–3 lines what blocks it and exactly what you need from them (or a different way they could get it).]\n\n${prompt}`
+      : opts.via === 'thread'
       ? `[Manager mode: a thread reported back. Update the user in 1–3 short lines; start a follow-up thread only if this unlocks the next step.]\n\n${prompt}`
       : `[Manager mode: if this message asks for any work (even small), open one thread per task with mcp__agent-hub__thread_start (load it via ToolSearch "select:mcp__agent-hub__thread_start,mcp__agent-hub__thread_message") and reply in 1–2 lines. Answer yourself only if there's no work to do.]\n\n${prompt}`;
   }
@@ -1387,8 +1527,8 @@ function runTurn(a, prompt, opts = {}) {
       try { host()?.notify?.(/תדריך|brief/i.test(s?.name || '') ? '☀️ התדריך מוכן' : `⏰ ${s?.name || 'שגרה'} ${a.status === 'idle' ? 'הסתיימה' : 'נכשלה'}`, preview(a).slice(0, 120)); } catch {}
     }
     if (deliver && a.status === 'idle' && answerWithData(msg)) deliverResult(a, mi, deliver);
-    if (a.personaId && !a.interrupted && !a.scan && a.source !== 'reflect' && !['reflect', 'scan'].includes(opts.via) && !a.teach) try { recordDiary(a, msg, opts, a.messages[mi - 1]); } catch (e) { console.error('diary', e); }
-    if (learningOn() && a.status === 'idle' && a.personaId && !['reflect', 'scan', 'watchdog'].includes(opts.via) && a.source !== 'reflect' && !a.wrapUp && msg.blocks.filter(b => b.type === 'tool').length >= 8)
+    if (a.personaId && !a.interrupted && !a.scan && !HIDDEN_SRC.includes(a.source) && !['reflect', 'scan'].includes(opts.via) && !a.teach) try { recordDiary(a, msg, opts, a.messages[mi - 1]); } catch (e) { console.error('diary', e); }
+    if (learningOn() && a.status === 'idle' && a.personaId && !['reflect', 'scan', 'watchdog', 'verify'].includes(opts.via) && !HIDDEN_SRC.includes(a.source) && !a.wrapUp && msg.blocks.filter(b => b.type === 'tool').length >= 8)
       distillPlaybook(a, msg, a.messages[mi - 1]?.text || '').catch(e => console.error('playbook', e));
     slack.onTurnDone(a, msg);
     a.paused = false; a.act = null;
@@ -1420,15 +1560,30 @@ function runTurn(a, prompt, opts = {}) {
         a.reportTo = null;
       }
     }
+    if (a.watchId) watcherDone(a, msg);
+    if (a.goalId) measureDone(a, msg);
+    // self-check: before a thread hands real work back, it re-reads the task and checks its result (once)
+    const nTools = msg.blocks.filter(b => b.type === 'tool').length;
+    const verify = a.threadOf && a.status === 'idle' && opts.via !== 'verify' && !a.verified && nTools >= 2 && !(a.queue || []).length && !a.interrupted;
+    if (verify) { a.verified = true; setTimeout(() => { if (agents.has(a.id) && a.status !== 'running') runTurn(a, `[🔍 בדיקה עצמית לפני שמחזירים לשיחה הראשית]
+קרא שוב את המשימה המקורית (ההודעה הראשונה ב‑thread) ובדוק את התוצאה שלך מולה, סעיף אחר סעיף:
+- כל מה שהתבקש נעשה? (אם חסר משהו — השלם אותו עכשיו)
+- קבצים שאמרת ששמרת — באמת קיימים ונכונים? (בדוק)
+- כל מספר מגיע ממקור שבדקת, ושום דבר לא הומצא?
+- לא נעשה שום דבר שלא התבקש (שליחה, פרסום, שינוי)?
+בסוף: התוצאה הסופית בקצרה, שמתחילה ב‑"✓ נבדק:" — או ב‑"⚠️" ומה עדיין חסר ולמה.`, { display: '🔍 בודק את התוצאה מול המשימה', via: 'verify' }); }, 300); }
     // a thread finished a piece of work → tell the main conversation (its manager writes the user a short update)
-    if (a.threadOf && !(a.queue || []).length && (msg.blocks.some(b => b.type === 'tool') || !a.reported || a.status === 'error') && !(a.interrupted && !finalText(msg))) {
+    if (!verify && a.threadOf && !(a.queue || []).length && (msg.blocks.some(b => b.type === 'tool') || !a.reported || a.status === 'error') && !(a.interrupted && !finalText(msg))) {
       const main = agents.get(a.threadOf);
       if (main) {
         a.reported = true;
         const title = String(a.title).replace(/^🧵\s*/, '');
-        const note = `[עדכון מ-thread "${title}" (${a.id})] ${a.status === 'idle' ? 'סיים' : a.status === 'stopped' ? 'נעצר' : 'נתקע'}:\n\n${(answerWithData(msg) || msg.error || '(אין פלט)').slice(0, 6000)}`;
+        const res = answerWithData(msg) || msg.error || '';
+        const stuck = a.status !== 'idle' || opts.via === 'watchdog' || /^\s*⚠️/.test(res) || !res.trim();
+        if (stuck) a.stuckCount = (a.stuckCount || 0) + 1;
+        const note = `[עדכון מ-thread "${title}" (${a.id})] ${a.status === 'idle' ? (stuck ? 'נתקע / לא השלים' : 'סיים') : a.status === 'stopped' ? 'נעצר' : 'נתקע'}:\n\n${(res || '(אין פלט)').slice(0, 6000)}`;
         const lastU = [...main.messages].reverse().find(m => m.role === 'user' && m.via !== 'thread');
-        const item = { prompt: note, display: `↩ ${title}`, via: 'thread', threadId: a.id, deliver: lastU?.deliver };
+        const item = { prompt: note, display: `↩ ${title}`, via: 'thread', threadId: a.id, deliver: lastU?.deliver, stuck: stuck ? a.stuckCount : 0 };
         if (main.status === 'running') { (main.queue ||= []).push(item); saveNow(main); emitAgent(main); }
         else setTimeout(() => { if (agents.has(main.id)) { if (main.status === 'running') { (main.queue ||= []).push(item); saveNow(main); emitAgent(main); } else runTurn(main, note, item); } }, 400);
       }
@@ -1884,6 +2039,7 @@ function updateKeepAwake(now = Date.now()) {
 const CATCH_UP_MS = 6 * 3600e3; // a run missed while the Mac slept/was off still runs if < 6h late
 function tick() {
   const now = Date.now();
+  try { fireFollowups(now); tickWatchers(now); tickDaily(now); } catch (e) { console.error('tick extras', e); }
   let changed = false;
   for (const s of schedules) {
     if (!s.enabled) continue;
@@ -1947,7 +2103,7 @@ function settings() {
     isApp: !!host(), launchAtLogin: !!host()?.getLoginItem?.(), ui: appSettings.ui || {},
     approvals: appSettings.approvals !== false, sensitiveTools: SENSITIVE_TOOLS, approvalCats: approvalCats(),
     keepAwake: appSettings.keepAwake || 'routines', autoResume: appSettings.autoResume !== false, port: PORT_ACTUAL,
-    askFirst: appSettings.askFirst || '', proactive: proactive(), onboarded: appSettings.onboarded ?? personas.length > 0, smartModel: smartModelOn(), learning: learningOn(), watchdog: wdMinutes(), reflect: reflectConf(), lastReflectAt: appSettings.lastReflectAt || null, maxParallel: Number(appSettings.maxParallel) || 3, threads: threadsOn(), parallelAuto: parallelAuto(), parallelNow: maxParallel(), parallelCeil: RAM_CEIL, memPressure, lastScanAt: appSettings.lastScanAt || null,
+    askFirst: appSettings.askFirst || '', proactive: proactive(), onboarded: appSettings.onboarded ?? personas.length > 0, smartModel: smartModelOn(), learning: learningOn(), watchdog: wdMinutes(), reflect: reflectConf(), lastReflectAt: appSettings.lastReflectAt || null, maxParallel: Number(appSettings.maxParallel) || 3, threads: threadsOn(), brief: briefConf(), lastBriefAt: appSettings.lastBriefAt || null, parallelAuto: parallelAuto(), parallelNow: maxParallel(), parallelCeil: RAM_CEIL, memPressure, lastScanAt: appSettings.lastScanAt || null,
     slack: { enabled: !!s.enabled, hasBotToken: !!s.botToken, hasAppToken: !!s.appToken, allowedUsers: s.allowedUsers || [], ownerId: s.ownerId || '', ownerName: s.ownerName || '', state: slack.status() },
   };
 }
@@ -2074,7 +2230,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, {
         models: MODELS, permissionModes: PERMISSION_MODES, efforts: EFFORTS, usage, caps, workspaces: WORKSPACES, home, me, schedules, personas,
         settings: settings(), claudeFound, slackManifest: SLACK_MANIFEST,
-        pending: [...pending.values()].map(pendingPublic), vault: vault.map(vaultPublic), channels, goals, suggestions, stasks: stasksPublic(),
+        pending: [...pending.values()].map(pendingPublic), vault: vault.map(vaultPublic), channels, goals, suggestions, followups, watchers, stasks: stasksPublic(),
         agents: [...agents.values()].map(summary).sort((x, y) => y.updatedAt - x.updatedAt),
       });
     }
@@ -2112,7 +2268,8 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/goals' && req.method === 'POST') {
       const b = await body(req); const text = String(b.text || '').trim().slice(0, 500);
       if (!text) return send(res, 400, { error: 'כתוב את היעד' });
-      const g = { id: crypto.randomBytes(3).toString('hex'), text, personaIds: (Array.isArray(b.personaIds) ? b.personaIds : []).filter(x => personaById(x)), due: String(b.due || '').slice(0, 10), status: 'active', progress: [], createdAt: Date.now() };
+      const metric = b.metric && String(b.metric.how || '').trim() ? { how: String(b.metric.how).trim().slice(0, 500), unit: String(b.metric.unit || '').slice(0, 20), target: b.metric.target === '' || b.metric.target == null ? null : Number(b.metric.target), dir: b.metric.dir === 'up' ? 'up' : 'down' } : null;
+      const g = { id: crypto.randomBytes(3).toString('hex'), text, metric, values: [], personaIds: (Array.isArray(b.personaIds) ? b.personaIds : []).filter(x => personaById(x)), due: String(b.due || '').slice(0, 10), status: 'active', progress: [], createdAt: Date.now() };
       goals.push(g); saveGoals(); return send(res, 200, { goal: g });
     }
     const gm = p.match(/^\/api\/goals\/([a-f0-9]+)$/);
@@ -2124,11 +2281,27 @@ const server = http.createServer(async (req, res) => {
         if (b.text !== undefined) g.text = String(b.text).trim().slice(0, 500) || g.text;
         if (Array.isArray(b.personaIds)) g.personaIds = b.personaIds.filter(x => personaById(x));
         if (b.due !== undefined) g.due = String(b.due || '').slice(0, 10);
+        if (b.measure) { if (g.metric?.how) runMeasure(g); }
         if (b.status === 'done' || b.status === 'active') { g.status = b.status; g.doneAt = b.status === 'done' ? Date.now() : null; }
         if (b.note) (g.progress ||= []).push({ ts: Date.now(), note: String(b.note).slice(0, 600), by: null });
         saveGoals(); return send(res, 200, { goal: g });
       }
     }
+    // ---- watchers / follow-ups / brief ----
+    const wm = p.match(/^\/api\/watchers\/([a-f0-9]+)$/);
+    if (wm) {
+      const w = watchers.find(x => x.id === wm[1]); if (!w) return send(res, 404, { error: 'not found' });
+      if (req.method === 'DELETE') { watchers = watchers.filter(x => x !== w); saveWatchers(); return send(res, 200, { ok: true }); }
+      const b = await body(req);
+      if (b.action === 'pause') w.status = 'paused';
+      if (b.action === 'resume') { w.status = 'on'; w.nextAt = Date.now() + 5000; if (w.until && w.until < Date.now()) w.until = Date.now() + 14 * 864e5; }
+      if (b.action === 'check') { w.nextAt = 0; if (w.status !== 'on') w.status = 'on'; }
+      if (b.every) w.every = Math.max(15, Math.min(1440, Number(b.every) || w.every));
+      saveWatchers(); return send(res, 200, { watcher: w });
+    }
+    const fum = p.match(/^\/api\/followups\/([a-f0-9]+)$/);
+    if (fum && req.method === 'DELETE') { const f = followups.find(x => x.id === fum[1]); if (f) { f.status = 'cancel'; f.doneAt = Date.now(); saveFollowups(); } return send(res, 200, { ok: true }); }
+    if (p === '/api/brief' && req.method === 'POST') { const a = runBrief('manual'); return send(res, 200, { agent: summary(a) }); }
     // ---- Slack tasks (Claude's daily checklist) ----
     if (p === '/api/stasks/sync' && req.method === 'POST') { syncSlackTasks('manual'); return send(res, 200, { ok: true }); }
     const stm = p.match(/^\/api\/stasks\/([a-f0-9]+)$/);
@@ -2194,6 +2367,7 @@ const server = http.createServer(async (req, res) => {
       }
       if ([0, 10, 20, 30, 45].includes(Number(b.watchdog)) && b.watchdog !== null && b.watchdog !== '') { appSettings.watchdog = Number(b.watchdog); saveSettings(); }
       if (b.reflect && typeof b.reflect === 'object') { const c = reflectConf(); appSettings.reflect = { enabled: typeof b.reflect.enabled === 'boolean' ? b.reflect.enabled : c.enabled, day: Number.isInteger(b.reflect.day) && b.reflect.day >= 0 && b.reflect.day <= 6 ? b.reflect.day : c.day, time: /^\d{2}:\d{2}$/.test(b.reflect.time) ? b.reflect.time : c.time }; saveSettings(); }
+      if (b.brief && typeof b.brief === 'object') { const c = briefConf(); appSettings.brief = { ...c, ...(typeof b.brief.enabled === 'boolean' ? { enabled: b.brief.enabled } : {}), ...(/^\d{2}:\d{2}$/.test(b.brief.time || '') ? { time: b.brief.time } : {}), ...(typeof b.brief.slack === 'boolean' ? { slack: b.brief.slack } : {}) }; saveSettings(); }
       if (typeof b.threads === 'boolean') { appSettings.threads = b.threads; saveSettings(); }
       if (b.maxParallel === 'auto') { appSettings.parallelMode = 'auto'; saveSettings(); nextSlot(); }
       else if ([1, 2, 3, 4, 5, 6, 8].includes(Number(b.maxParallel))) { appSettings.maxParallel = Number(b.maxParallel); appSettings.parallelMode = 'fixed'; saveSettings(); nextSlot(); }
@@ -2388,6 +2562,25 @@ const server = http.createServer(async (req, res) => {
       if (op === 'agents') {
         return send(res, 200, { agents: personas.filter(x => x.id !== a.personaId).map(x => ({ id: x.id, name: x.name, handle: x.handle || null, role: String(x.role || '').replace(/\s+/g, ' ').slice(0, 300), busy: [...agents.values()].some(t => t.personaId === x.id && t.status === 'running'), browser: !!x.chrome })) });
       }
+      if (op === 'remind_me') {
+        const due = parseWhen(b.when), note = String(b.note || '').trim().slice(0, 400);
+        if (!note) return send(res, 200, { text: 'Write what to check (note).' });
+        if (!due || due < Date.now() + 2 * 60000 || due > Date.now() + 45 * 864e5) return send(res, 200, { text: 'Bad "when": give minutes from now (e.g. 120) or a local date-time "YYYY-MM-DDTHH:MM", between 2 minutes and 45 days ahead. Now is ' + new Date().toString() });
+        const f = { id: crypto.randomBytes(4).toString('hex'), agentId: a.id, personaId: a.personaId || null, due, note, createdAt: Date.now(), status: 'wait' };
+        followups.push(f); saveFollowups();
+        return send(res, 200, { text: `Reminder set for ${new Date(due).toLocaleString('he-IL')} — this conversation will get a "[⏰ תזכורת…]" message then. Tell the user when you'll be back on it.` });
+      }
+      if (op === 'watch_create') {
+        const text = String(b.condition || '').trim().slice(0, 300);
+        if (!text) return send(res, 200, { text: 'condition is required' });
+        if (watchers.filter(w => w.status === 'on').length >= 25) return send(res, 200, { text: 'Too many active watchers (25). Ask the user to stop some in Agent Hub → שגרות.' });
+        const every = Math.max(15, Math.min(1440, Number(b.every_minutes) || 60));
+        const origin = a.threadOf ? agents.get(a.threadOf) || a : a;
+        const w = { id: crypto.randomBytes(4).toString('hex'), personaId: a.personaId || null, originId: origin.id, text, how: String(b.how || '').trim().slice(0, 600), every, once: b.once !== false, until: Date.now() + Math.max(1, Math.min(90, Number(b.days) || 14)) * 864e5, status: 'on', nextAt: Date.now() + 60000, createdAt: Date.now(), runs: 0 };
+        watchers.push(w); saveWatchers();
+        logActivity({ kind: 'watch', agentId: a.id, personaId: a.personaId, text: '🔔 שומר חדש: ' + text });
+        return send(res, 200, { text: `Watcher set: checks every ${every} min for ${Math.round((w.until - Date.now()) / 864e5)} days${w.once ? ', alerts once' : ''}. When it fires, this conversation gets "[🔔 השומר … הופעל]". Tell the user in one line.` });
+      }
       if (op === 'thread_start') {
         if (!isMainConv(a)) return send(res, 200, { text: a.threadOf ? 'You are already inside a thread — do this part yourself.' : 'Threads are only available in your main chat with the user. Do it yourself (or delegate to a teammate).' });
         const task = String(b.task || '').trim(), title = String(b.title || task).replace(/\s+/g, ' ').trim().slice(0, 70);
@@ -2467,6 +2660,7 @@ const server = http.createServer(async (req, res) => {
         if (!g) return send(res, 200, { text: `No goal "${b.goal}". Goals: ${goals.filter(x => x.status !== 'done').map(x => `[${x.id}] ${x.text}`).join('; ') || 'none'}` });
         const note = String(b.note || '').trim().slice(0, 600);
         if (note) (g.progress ||= []).push({ ts: Date.now(), note, by: a.personaId || null, agentId: a.id });
+        const val = Number(String(b.value ?? '').replace(/[^\d.\-]/g, '')); if (b.value != null && b.value !== '' && Number.isFinite(val)) { (g.values ||= []).push({ ts: Date.now(), v: val, note: note.slice(0, 200) }); g.values = g.values.slice(-120); }
         g.progress = (g.progress || []).slice(-50);
         if (b.done === true) { g.status = 'done'; g.doneAt = Date.now(); }
         saveGoals();

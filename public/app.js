@@ -534,7 +534,7 @@ function renderList() {
   const on = S.schedules.filter(s => s.enabled).length;
   const setCnt = (id, n, warn) => { const c = $(id); if (!c) return; c.textContent = n || ''; c.style.display = n ? '' : 'none'; c.classList.toggle('warn', !!warn); };
   setCnt('#schedCnt', on); setCnt('#pendCnt', pc, true); setCnt('#suggCnt', (S.suggestions || []).filter(x => x.status === 'new').length);
-  document.querySelectorAll('.side [data-nav]').forEach(b => b.classList.toggle('on', { home: S.view === 'home', routines: S.view === 'schedules', artifacts: S.view === 'artifacts', activity: S.view === 'activity', memory: S.view === 'memory', settings: S.view === 'settings' || S.view === 'design' }[b.dataset.nav] || false));
+  document.querySelectorAll('.side [data-nav]').forEach(b => b.classList.toggle('on', { home: S.view === 'home', board: S.view === 'board', routines: S.view === 'schedules', artifacts: S.view === 'artifacts', activity: S.view === 'activity', memory: S.view === 'memory', settings: S.view === 'settings' || S.view === 'design' }[b.dataset.nav] || false));
   const team = S.personas.length
     ? byRecent(S.personas).map(p => {
         const tasks = S.agents.filter(a => a.personaId === p.id);
@@ -882,7 +882,7 @@ function dashHTML() {
   // waiting for you → team → what got done (async: interrupt only when needed)
   const pend = S.pending;
   const since = Date.now() - 24 * 3600e3;
-  const done = S.agents.filter(a => a.status !== 'running' && a.updatedAt >= since && !a.parentId && !a.channelId).slice(0, 8);
+  const done = S.agents.filter(a => a.status !== 'running' && a.updatedAt >= since && !a.parentId && !a.channelId && !HIDDEN_SRC.includes(a.source)).slice(0, 8);
   const failed = done.filter(a => a.status === 'error').length;
   const team = S.personas.length ? `<div class="dash-sec"><div class="sec-h"><b>הצוות שלך</b><span>${S.personas.filter(p => ['working', 'thinking', 'waiting', 'paused'].includes(presence(p.id).state)).length} פעילים עכשיו</span></div>
     <div class="roster">${byRecent(S.personas).map(p => { const pr = presence(p.id); const ac = ['working', 'thinking', 'waiting', 'paused'].includes(pr.state) ? actText(pr.task) : pr.task ? `אחרון: ${pr.task.title}` : (roleLine(p)); return `<button class="mate" data-gop="${p.id}">${personaAvatar(p, 44)}<span class="info"><span class="nm" dir="auto">${esc(p.name)}</span><span class="st-label ${pr.state}">${PRESENCE_LABEL[pr.state]}</span><span class="ac" dir="auto" title="${esc(ac)}">${esc(ac)}</span></span></button>`; }).join('')}<button class="mate add" data-addp>+ בוט חדש</button></div></div>`
@@ -1139,7 +1139,7 @@ function renderSettingsPage(focus) {
       <button class="set-card" data-set="skills"><b>💡 מיומנויות</b><span>${(c.skills || []).length} מיומנויות · כולל מה שלימדת את הסוכנים</span></button>
       <button class="set-card" data-set="slack"><b>💬 סלאק</b><span>${st === 'connected' ? 'מחובר — אפשר להפעיל סוכנים מסלאק' : 'לא מחובר — הפעלת סוכנים מסלאק'}</span></button>
       <button class="set-card" data-set="awake"><b>☕ להשאיר את המק ער</b><span>${{ off: 'כבוי — המק עלול להירדם ולפספס שגרות', routines: 'לקראת שגרות ובזמן האזנה לאירועים (בחשמל)', always: 'תמיד, כל עוד האפליקציה פתוחה' }[S.settings.keepAwake || 'routines']}</span></button>
-      <button class="set-card" data-set="threads"><b>🧵 שיחה אחת + threads</b><span>${S.settings.threads !== false ? 'פעיל — כל בוט מנהל שיחה אחת ארוכה, וכל משימה נפתחת ב‑thread משלה ורצה במקביל' : 'כבוי — הבוט עושה כל משימה בעצמו בתוך השיחה'}</span></button><button class="set-card" data-set="parallel"><b>🧠 עבודה במקביל</b><span>${S.settings.parallelAuto !== false ? `אוטומטי — כמה שהמחשב מחזיק (עד ${S.settings.parallelCeil || 6} בוטים, עכשיו ${S.settings.parallelNow || ''}). כשהזיכרון או המעבד עמוסים, חדשים מחכים רגע` : `קבוע — עד ${S.settings.maxParallel || 3} בוטים במקביל, השאר בתור`}${S.settings.memPressure >= 2 ? ' · ⚠️ הזיכרון לחוץ עכשיו' : ''}</span></button>
+      <button class="set-card" data-set="brief"><b>☀️ סיכום בוקר</b><span>${(S.settings.brief || {}).enabled !== false ? `כל בוקר (א׳–ה׳) ב‑${esc((S.settings.brief || {}).time || '08:00')}: הודעה אחת בסלאק עם מה הצוות עשה, מה רץ ומה מחכה לך · לחץ לשנות שעה / לכבות` : 'כבוי — לחץ להפעלה'}</span></button><button class="set-card" data-set="briefnow"><b>☀️ שלח סיכום עכשיו</b><span>${S.settings.lastBriefAt ? 'אחרון: ' + fmtWhen(S.settings.lastBriefAt) : 'עוד לא נשלח'}</span></button><button class="set-card" data-set="threads"><b>🧵 שיחה אחת + threads</b><span>${S.settings.threads !== false ? 'פעיל — כל בוט מנהל שיחה אחת ארוכה, וכל משימה נפתחת ב‑thread משלה ורצה במקביל' : 'כבוי — הבוט עושה כל משימה בעצמו בתוך השיחה'}</span></button><button class="set-card" data-set="parallel"><b>🧠 עבודה במקביל</b><span>${S.settings.parallelAuto !== false ? `אוטומטי — כמה שהמחשב מחזיק (עד ${S.settings.parallelCeil || 6} בוטים, עכשיו ${S.settings.parallelNow || ''}). כשהזיכרון או המעבד עמוסים, חדשים מחכים רגע` : `קבוע — עד ${S.settings.maxParallel || 3} בוטים במקביל, השאר בתור`}${S.settings.memPressure >= 2 ? ' · ⚠️ הזיכרון לחוץ עכשיו' : ''}</span></button>
       <button class="set-card" data-set="resume"><b>↻ המשך אוטומטי</b><span>${S.settings.autoResume !== false ? 'פעיל — משימה שנקטעה (סגירה, עדכון, קריסה) ממשיכה לבד בהפעלה הבאה' : 'כבוי — משימה שנקטעה נשארת עצורה'}</span></button>
       ${S.settings.isApp ? `<button class="set-card" data-set="login"><b>⏻ הפעלה עם המחשב</b><span>${S.settings.launchAtLogin ? 'פעיל' : 'כבוי'} — כדי שהשגרות ירוצו גם אחרי הפעלה מחדש</span></button>` : ''}
     </div></details>
@@ -1159,6 +1159,8 @@ function renderSettingsPage(focus) {
     if (k === 'slack') { $('#slackModal').classList.add('open'); renderSlack(); }
     if (k === 'login') $('#loginBtn').click();
     if (k === 'awake') { const order = ['routines', 'always', 'off'], cur = S.settings.keepAwake || 'routines', next = order[(order.indexOf(cur) + 1) % 3]; try { const r = await api('/api/settings', { method: 'POST', body: { keepAwake: next } }); S.settings = r.settings; renderSettingsPage(); } catch (er) { toast(er.message); } }
+    if (k === 'brief') { const c = S.settings.brief || {}, seq = ['08:00', '07:30', '09:00', 'off'], cur = c.enabled === false ? 'off' : c.time || '08:00', nx = seq[(seq.indexOf(cur) + 1) % seq.length]; try { const r = await api('/api/settings', { method: 'POST', body: { brief: nx === 'off' ? { enabled: false } : { enabled: true, time: nx } } }); S.settings = r.settings; renderSettingsPage(); toast(nx === 'off' ? 'סיכום הבוקר כבוי' : `☀️ סיכום בוקר ב‑${nx}`); } catch (er) { toast(er.message); } }
+    if (k === 'briefnow') { try { const r = await api('/api/brief', { method: 'POST' }); upsertSummary(r.agent); toast('☀️ ראש המטה כותב את הסיכום — יגיע לסלאק בעוד דקה'); openAgent(r.agent.id); } catch (er) { toast(er.message); } }
     if (k === 'threads') { const on = S.settings.threads === false; try { const r = await api('/api/settings', { method: 'POST', body: { threads: on } }); S.settings = r.settings; renderSettingsPage(); toast(on ? '🧵 threads פעילים' : 'threads כבויים'); } catch (er) { toast(er.message); } }
     if (k === 'parallel') { const order = ['auto', 2, 3, 5], cur = S.settings.parallelAuto !== false ? 'auto' : S.settings.maxParallel || 3, next = order[(order.indexOf(cur) + 1) % order.length] || 'auto'; try { const r = await api('/api/settings', { method: 'POST', body: { maxParallel: next } }); S.settings = r.settings; renderSettingsPage(); toast(next === 'auto' ? 'אוטומטי — כמה שהמחשב מחזיק' : `קבוע: עד ${next} בוטים במקביל`); } catch (er) { toast(er.message); } }
     if (k === 'proactive') { const cur = S.settings.proactive || {}; let time = cur.time; if (!cur.enabled) { time = prompt('באיזו שעה לסרוק כל בוקר? (HH:MM)', cur.time || '08:10'); if (time === null) return; } try { const r = await api('/api/settings', { method: 'POST', body: { proactive: { enabled: !cur.enabled, time: (time || '').trim() } } }); S.settings = r.settings; renderSettingsPage(); } catch (er) { toast(er.message); } }
@@ -1264,19 +1266,33 @@ async function renderMemory() {
     el.querySelectorAll('details.mem-bot').forEach(d => d.addEventListener('toggle', () => { if (d.open) S.memOpen = d.querySelector('[data-mem-text]').dataset.memText; }));
   }
 }
+function sparkSVG(vals, target, w = 220, h = 46) {
+  if (!vals?.length) return '';
+  const ys = vals.map(v => v.v).concat(target != null ? [target] : []), mn = Math.min(...ys), mx = Math.max(...ys), r = mx - mn || 1;
+  const X = i => vals.length === 1 ? w / 2 : 4 + i * (w - 8) / (vals.length - 1), Y = v => h - 6 - (v - mn) / r * (h - 12);
+  const pts = vals.map((v, i) => `${X(i).toFixed(1)},${Y(v.v).toFixed(1)}`).join(' ');
+  return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${target != null ? `<line x1="0" x2="${w}" y1="${Y(target)}" y2="${Y(target)}" class="tgt"/>` : ''}<polyline points="${pts}" class="ln"/>${vals.map((v, i) => `<circle cx="${X(i)}" cy="${Y(v.v)}" r="${i === vals.length - 1 ? 3.5 : 2}" class="pt"><title>${new Date(v.ts).toLocaleDateString('he-IL')}: ${v.v}${v.note ? ' — ' + v.note : ''}</title></circle>`).join('')}</svg>`;
+}
+function goalMetricHTML(g) {
+  if (!g.metric?.how) return '';
+  const v = g.values || [], last = v.at(-1), prev = v.at(-2), m = g.metric;
+  const good = last && prev ? (m.dir === 'up' ? last.v >= prev.v : last.v <= prev.v) : null;
+  const toT = last && m.target != null ? Math.abs(last.v - m.target) : null;
+  return `<div class="g-metric"><div class="gm-n">${last ? `<b>${esc(String(last.v))}${m.unit ? ' ' + esc(m.unit) : ''}</b>${prev ? `<span class="${good ? 'up' : 'down'}">${good ? '▲' : '▼'} מ‑${esc(String(prev.v))}</span>` : ''}${m.target != null ? `<span class="st-label">יעד ${esc(String(m.target))}${toT != null ? ` · נשארו ${+toT.toFixed(2)}` : ''}</span>` : ''}` : `<span class="st-label">${g.measureError ? '⚠️ ' + esc(g.measureError) : 'עוד לא נמדד — נמדד כל בוקר ב‑07:30'}</span>`}<button class="mini ghost" data-goal-measure="${g.id}">מדוד עכשיו</button></div>${sparkSVG(v.slice(-30), m.target)}<div class="st-label" dir="auto">📈 ${esc(m.how)}${last?.note ? ' · ' + esc(last.note) : ''}</div></div>`;
+}
 function renderGoals() {
   const el = $('#memBody'); if (!el) return;
   const act = S.goals.filter(g => g.status !== 'done'), done = S.goals.filter(g => g.status === 'done');
   const chGoals = S.channels.filter(c => c.goal);
-  const goalCard = g => `<div class="goal ${g.status === 'done' ? 'done' : ''}"><div class="g-h"><button class="g-check" data-goal-done="${g.id}" title="${g.status === 'done' ? 'החזר לפעיל' : 'סמן כהושג'}">${g.status === 'done' ? '✓' : ''}</button><b dir="auto">${esc(g.text)}</b>${g.due ? `<span class="st-label">עד ${esc(g.due)}</span>` : ''}<span class="g-who">${(g.personaIds || []).length ? g.personaIds.map(id => personaOf(id)).filter(Boolean).map(p => personaAvatar(p, 22)).join('') : '<span class="st-label">כל הבוטים</span>'}</span><button class="mini" data-goal-del="${g.id}">✕</button></div>
+  const goalCard = g => `<div class="goal ${g.status === 'done' ? 'done' : ''}"><div class="g-h"><button class="g-check" data-goal-done="${g.id}" title="${g.status === 'done' ? 'החזר לפעיל' : 'סמן כהושג'}">${g.status === 'done' ? '✓' : ''}</button><b dir="auto">${esc(g.text)}</b>${g.due ? `<span class="st-label">עד ${esc(g.due)}</span>` : ''}<span class="g-who">${(g.personaIds || []).length ? g.personaIds.map(id => personaOf(id)).filter(Boolean).map(p => personaAvatar(p, 22)).join('') : '<span class="st-label">כל הבוטים</span>'}</span><button class="mini" data-goal-del="${g.id}">✕</button></div>${goalMetricHTML(g)}
     ${(g.progress || []).length ? `<div class="g-prog">${g.progress.slice(-5).reverse().map(x => `<div><span class="st-label">${fmtWhen(x.ts)}${personaOf(x.by) ? ' · ' + esc(personaOf(x.by).name) : x.by === null ? ' · אתה' : ''}</span> <span dir="auto">${esc(x.note)}</span></div>`).join('')}</div>` : '<div class="st-label" style="margin:6px 34px 0">עוד אין התקדמות — הבוטים יעדכנו כאן כשמשהו זז.</div>'}</div>`;
   el.innerHTML = `<div class="hint-line" style="text-align:start;margin:0 0 12px">יעדים שהבוטים מחזיקים בראש: הם רואים אותם בכל משימה, מעדכנים התקדמות, והסריקה היומית מציעה צעדים שמקדמים אותם.</div>
-    <form class="goal-new" id="goalForm"><input class="inp" id="gText" dir="auto" placeholder="יעד חדש — למשל: להוריד את ה‑CPA של Remittances ב‑20% עד סוף דצמבר"><input class="inp ltr" id="gDue" type="date" style="width:150px"><details class="g-pick"><summary class="st-label">מי אחראי: <span id="gWho">כל הבוטים</span></summary><div class="checks">${S.personas.map(p => `<label><input type="checkbox" data-gp="${p.id}"> ${esc(pname(p))}</label>`).join('')}</div></details><button class="primary" type="submit">הוסף</button></form>
+    <form class="goal-new" id="goalForm"><input class="inp" id="gText" dir="auto" placeholder="יעד חדש — למשל: להוריד את ה‑CPA של Remittances ב‑20% עד סוף דצמבר"><input class="inp ltr" id="gDue" type="date" style="width:150px"><details class="g-pick"><summary class="st-label">📈 מדידה אוטומטית (לא חובה)</summary><div class="g-mform"><input class="inp" id="gHow" dir="auto" placeholder="איך מודדים — למשל: CPA ממוצע של 7 הימים האחרונים בקמפייני Remittances במטא"><input class="inp" id="gUnit" dir="auto" placeholder="יחידה (₪, %, לידים)" style="width:140px"><input class="inp ltr" id="gTarget" type="number" step="any" placeholder="יעד" style="width:110px"><select class="inp" id="gDir" style="width:auto"><option value="down">טוב כשיורד</option><option value="up">טוב כשעולה</option></select></div></details><details class="g-pick"><summary class="st-label">מי אחראי: <span id="gWho">כל הבוטים</span></summary><div class="checks">${S.personas.map(p => `<label><input type="checkbox" data-gp="${p.id}"> ${esc(pname(p))}</label>`).join('')}</div></details><button class="primary" type="submit">הוסף</button></form>
     ${act.map(goalCard).join('') || '<div class="empty" style="padding:24px">עוד אין יעדים.</div>'}
     ${chGoals.length ? `<div class="section-t" style="margin-top:22px">יעדים של קבוצות</div>${chGoals.map(c => `<button class="trow" data-gochan="${c.id}"><span>#</span><span class="tt" dir="auto">${esc(c.goal)}</span><span class="tm">${esc(c.name)}</span></button>`).join('')}` : ''}
     ${done.length ? `<div class="section-t" style="margin-top:22px">הושגו ✓</div>${done.map(goalCard).join('')}` : ''}`;
   el.querySelectorAll('[data-gp]').forEach(c => c.addEventListener('change', () => { const n = el.querySelectorAll('[data-gp]:checked').length; $('#gWho').textContent = n ? n + ' בוטים' : 'כל הבוטים'; }));
-  $('#goalForm').addEventListener('submit', async e => { e.preventDefault(); const text = $('#gText').value.trim(); if (!text) return; try { await api('/api/goals', { method: 'POST', body: { text, due: $('#gDue').value, personaIds: [...el.querySelectorAll('[data-gp]:checked')].map(x => x.dataset.gp) } }); toast('היעד נוסף — הבוטים יראו אותו מהמשימה הבאה'); } catch (er) { toast(er.message); } });
+  $('#goalForm').addEventListener('submit', async e => { e.preventDefault(); const text = $('#gText').value.trim(); if (!text) return; try { await api('/api/goals', { method: 'POST', body: { text, due: $('#gDue').value, metric: $('#gHow').value.trim() ? { how: $('#gHow').value.trim(), unit: $('#gUnit').value.trim(), target: $('#gTarget').value, dir: $('#gDir').value } : null, personaIds: [...el.querySelectorAll('[data-gp]:checked')].map(x => x.dataset.gp) } }); toast('היעד נוסף — הבוטים יראו אותו מהמשימה הבאה'); } catch (er) { toast(er.message); } });
 }
 
 /* ---------------- activity log (audit trail) ---------------- */
@@ -1569,6 +1585,8 @@ function fbHTML(aid, m) {
   return ['up', 'down'].map(k => `<button class="${v === k ? 'fb on' : 'hv fb'}" data-fb="${k}" data-fba="${aid}" data-fbts="${m.ts}" title="${k === 'up' ? 'תשובה טובה' : 'לא טוב — הבוט ילמד מזה'}">${k === 'up' ? '👍' : '👎'}</button>`).join('');
 }
 function msgHTML(m, i, a) {
+  const NOTE = { followup: '⏰ תזכורת שהבוט קבע לעצמו', 'watch-fire': '🔔 שומר הופעל', verify: '🔍 בדיקה עצמית', watch: '🔔 בדיקת שומר', measure: '📈 מדידת יעד', brief: '☀️ סיכום בוקר' };
+  if (m.role === 'user' && NOTE[m.via]) return `<div class="msg tnote" data-i="${i}"><span dir="auto">${NOTE[m.via]}${m.via === 'verify' || m.via === 'brief' ? '' : ': <b>' + esc(String(m.text).replace(/^[⏰🔔📈]\s*/u, '').slice(0, 160)) + '</b>'}</span></div>`;
   if (m.role === 'user' && m.via === 'thread') return `<div class="msg tnote" data-i="${i}"><span>↩ עדכון מה‑thread: <b dir="auto">${esc(String(m.text).replace(/^↩\s*/, ''))}</b></span></div>`;
   if (m.role === 'user') {
     const dl = hasDeliver(m.deliver) ? ` · ${ICON.mail.replace('<svg', '<svg width="11" height="11" style="vertical-align:-1px"')} ${esc(deliverLabel(m.deliver))}` : '';
@@ -1843,7 +1861,8 @@ function heroTalk() { const f = $('#heroFace .bav'); if (!f) return; f.classList
 
 /* one continuous chat per bot: the bot's private conversations, newest at the bottom */
 const isChat = a => !!(a && a.personaId && !a.channelId && !a.parentId && personaOf(a.personaId));
-const chatConvs = pid => S.agents.filter(x => x.personaId === pid && !x.channelId && !x.parentId && !x.threadOf && !['scan', 'reflect', 'thread'].includes(x.source)).sort((x, y) => y.updatedAt - x.updatedAt);
+const HIDDEN_SRC = ['watch', 'measure'];
+const chatConvs = pid => S.agents.filter(x => x.personaId === pid && !x.channelId && !x.parentId && !x.threadOf && !['scan', 'reflect', 'thread', 'watch', 'measure', 'brief'].includes(x.source)).sort((x, y) => y.updatedAt - x.updatedAt);
 const olderConvs = a => chatConvs(a.personaId).filter(x => x.id !== a.id && (x.createdAt || x.updatedAt) <= (a.createdAt || a.updatedAt));
 function olderBarHTML(a) { const n = olderConvs(a).length - (S.olderIds[a.id]?.length || 0); return n > 0 ? `<button class="older-btn" data-older>▲ הודעות קודמות</button>` : (S.olderIds[a.id]?.length ? '<div class="conv-start">תחילת השיחה</div>' : ''); }
 const answerOf = m => { const bl = m.blocks || [], lt = bl.map(b => b.type).lastIndexOf('tool'); return (bl.slice(lt + 1).filter(b => b.type === 'text').map(b => b.text).join('\n\n').trim() || (bl.filter(b => b.type === 'text' && b.text.trim()).at(-1)?.text || '')).trim(); };
@@ -2014,7 +2033,10 @@ function agentExtraHTML(a) {
       <p>עבור לכרום ובצע את התהליך בטאב שהבוט פתח (בקבוצת הטאבים שלו), צעד אחר צעד. אפשר לכתוב כאן הערות תוך כדי ("עכשיו אני מסנן לפי השבוע האחרון"). כשתסיים — לחץ "סיימתי".${a.teachNotes ? ` · ${a.teachNotes} הערות נשלחו` : ''}</p>
       <div class="acts" style="display:flex;gap:8px;flex-wrap:wrap"><input class="inp" id="teachNote" dir="auto" placeholder="הערה לבוט…" style="flex:1;min-width:200px"><button class="ghost" data-teachnote>שלח הערה</button><button class="ghost" data-focuschrome>🌐 עבור לכרום</button><button class="approve" data-teachdone ${a.teachDone ? 'disabled' : ''}>${a.teachDone ? 'מסכם…' : 'סיימתי ✓'}</button></div></div>` : '';
   const queued = (a.queue || []).map((q, i) => q.via === 'thread' ? `<div class="msg tnote"><span>⏳ עדכון מה‑thread "${esc(String(q.display || '').replace(/^↩\s*/, ''))}" ממתין — ייכנס כשאסיים לענות</span></div>` : `<div class="msg user"><div><div class="bubble" dir="auto" style="opacity:.55">${esc(q.prompt.length > 600 ? q.prompt.slice(0, 600) + '…' : q.prompt)}</div><div class="meta">⏳ בתור — יישלח כשהבוט יסיים את מה שהוא עושה${a.status === 'running' ? ` · <button class="linkbtn" data-par-q="${i}" title="פותח שיחה נפרדת עם אותו בוט ומתחיל עכשיו, בלי לחכות">⚡ לא קשור? תתחיל עכשיו במקביל</button>` : ''}</div></div></div>`).join('');
-  return teachBar + tk + pend + queued;
+  const fu = (S.followups || []).filter(f => f.status === 'wait' && (f.agentId === a.id || (a.threads || []).some(t => t.id === f.agentId))).sort((x, y) => x.due - y.due);
+  const wa = (S.watchers || []).filter(w => w.status === 'on' && w.originId === a.id);
+  const chips = fu.length || wa.length ? `<div class="fu-row">${fu.map(f => `<span class="fu-chip" title="${esc(f.note)}">⏰ ${esc(fmtNext(f.due))}: <span dir="auto">${esc(f.note.slice(0, 60))}</span><button class="x" data-fu-del="${f.id}" title="בטל תזכורת">✕</button></span>`).join('')}${wa.map(w => `<span class="fu-chip" title="${esc(w.how || '')}">🔔 שומר: <span dir="auto">${esc(w.text.slice(0, 60))}</span>${w.last ? ` · ${esc(fmtWhen(w.last.ts))}` : ''}</span>`).join('')}</div>` : '';
+  return teachBar + tk + pend + queued + chips;
 }
 function renderAgentExtra() { const el = $('#agentExtra'); if (el && S.current) { if (typingInPending('#agentExtra')) return; const was = nearBottom(); el.innerHTML = agentExtraHTML(S.current); stick(was); } }
 
@@ -2080,6 +2102,45 @@ function histHTML(s) {
   return `<div class="hist">${(s.history || []).map(h => `<div class="hr" ${h.agentId ? `data-open="${h.agentId}" style="cursor:pointer"` : ''}><span class="dot ${h.status === 'missed' ? 'stopped' : h.status}"></span><span style="white-space:nowrap">${fmtWhen(h.startedAt || h.scheduledAt)}</span><span class="st-label">${trig[h.trigger] || ''}</span>${h.durationMs ? `<span class="st-label">${fmtDur(h.durationMs)}</span>` : ''}${h.delayMs > 120000 ? `<span class="st-label waiting">איחור ${fmtDur(h.delayMs)}</span>` : ''}${h.event ? `<span class="st-label" dir="auto" style="max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(h.event)}">${esc(h.event)}</span>` : ''}${h.status === 'idle' ? `<span class="r" dir="auto">${esc(h.result || '')}</span>` : `<span class="e" dir="auto">${esc(h.status === 'missed' ? h.error : h.status === 'running' ? 'רץ עכשיו…' : h.error || 'נכשל')}</span>`}</div>`).join('')}</div>`;
 }
 const hookUrl = s => `${location.origin}/api/hooks/${s.id}?t=${s.hookToken}`;
+/* ---- one board for all the work ---- */
+function boardItems() {
+  const since = Date.now() - 48 * 3600e3;
+  return S.agents.filter(a => !HIDDEN_SRC.includes(a.source) && !['scan', 'reflect'].includes(a.source) && !a.member && !(a.threads || []).length && (a.status === 'running' || a.updatedAt >= since));
+}
+function boardCardHTML(a) {
+  const p = personaOf(a.personaId), ask = S.pending.find(x => x.agentId === a.id);
+  const line = a.status === 'running' ? (ask ? '❓ ' + (ask.kind === 'question' ? ask.question : 'מחכה לאישור שלך') : actText(a) || 'עובד…') : (a.preview || '');
+  const src = a.threadOf ? '🧵 thread' : a.scheduleId ? '⏰ שגרה' : a.parentId ? '🤝 הועבר' : a.source === 'slack-task' ? '📋 מסלאק' : a.source === 'brief' ? '☀️' : a.source === 'slack' ? '💬 סלאק' : '';
+  return `<button class="bcard" data-open="${a.id}">${p ? personaAvatar(p, 22) : '<span class="em">🤖</span>'}<span class="bc-b"><span class="bc-t" dir="auto">${esc(String(a.title || '').replace(/^🧵\s*/, ''))}</span><span class="bc-l" dir="auto">${a.status === 'running' && !ask ? '<i class="spin"></i> ' : ''}${esc(line.slice(0, 140))}</span><span class="bc-m">${p ? esc(p.name) : 'בוט כללי'}${src ? ' · ' + src : ''} · ${fmtWhen(a.updatedAt)}</span></span></button>`;
+}
+function renderBoard() {
+  S.view = 'board'; S.current = null;
+  const items = boardItems().filter(a => !S.boardP || a.personaId === S.boardP);
+  const waiting = items.filter(a => S.pending.some(x => x.agentId === a.id));
+  const running = items.filter(a => a.status === 'running' && !waiting.includes(a));
+  const done = items.filter(a => a.status === 'idle' && !waiting.includes(a)).sort((x, y) => y.updatedAt - x.updatedAt).slice(0, 40);
+  const bad = items.filter(a => ['error', 'stopped'].includes(a.status)).sort((x, y) => y.updatedAt - x.updatedAt).slice(0, 20);
+  const col = (t, cls, list, empty) => `<div class="bcol ${cls}"><div class="bcol-h"><b>${t}</b><span>${list.length}</span></div>${list.map(boardCardHTML).join('') || `<div class="bempty">${empty}</div>`}</div>`;
+  const ps = [...new Set(boardItems().map(a => a.personaId).filter(Boolean))].map(personaOf).filter(Boolean);
+  $('#main').innerHTML = `<div class="topbar"><button class="icon-btn menu-toggle" id="menuT">${ICON.menu}</button><div class="title"></div></div>
+  <div class="scroll"><div class="page wide">
+    <div class="page-head"><h2>🗂️ לוח משימות</h2><span class="st-label">כל מה שהצוות עושה, ב‑48 השעות האחרונות</span></div>
+    <div class="bfilter"><button class="chip ${!S.boardP ? 'on' : ''}" data-boardp="">כולם</button>${ps.map(p => `<button class="chip ${S.boardP === p.id ? 'on' : ''}" data-boardp="${p.id}">${personaAvatar(p, 16)} ${esc(p.name)}</button>`).join('')}</div>
+    <div class="board">${col('✋ מחכה לך', 'wait', waiting, 'שום דבר לא מחכה לך')}${col('⚙️ בעבודה', 'run', running, 'אף אחד לא עובד כרגע')}${col('✓ הושלם', 'done', done, 'עוד לא הושלם כלום')}${bad.length ? col('⚠️ נתקע / נעצר', 'bad', bad, '') : ''}</div>
+  </div></div>`;
+  wireTop(); renderList();
+  history.replaceState(null, '', '#board');
+}
+function watchersHTML() {
+  const ws = (S.watchers || []).slice().sort((x, y) => (x.status === 'on' ? 0 : 1) - (y.status === 'on' ? 0 : 1) || y.createdAt - x.createdAt);
+  const st = w => w.status === 'on' ? `בודק כל ${w.every >= 60 ? (w.every / 60) + ' שעות' : w.every + ' דק׳'}` : w.status === 'paused' ? 'מושהה' : w.status === 'fired' ? '✓ הופעל' : 'הסתיים';
+  return `<div class="section-t" style="margin-top:22px">🔔 שומרים</div>
+  <div class="hint-line" style="text-align:start;margin:0 0 10px">שומר = בוט שבודק משהו ברקע ומעדכן אותך רק כשזה קורה. מבקשים מבוט בשיחה: "תגיד לי כשלירון עונה" / "תתריע אם ה‑CPA עובר 50".</div>
+  ${ws.map(w => { const p = personaOf(w.personaId); return `<div class="wcard ${w.status}"><div class="wc-h">${p ? personaAvatar(p, 20) : '🔔'}<b dir="auto">${esc(w.text)}</b><span class="tc-b ${w.status === 'fired' ? 'done' : w.status === 'on' ? '' : 'stopped'}">${st(w)}</span></div>
+    ${w.how ? `<div class="wc-l" dir="auto">איך: ${esc(w.how)}</div>` : ''}
+    ${w.last ? `<div class="wc-l" dir="auto">${w.last.triggered ? '🔔' : '·'} בדיקה אחרונה ${esc(fmtWhen(w.last.ts))}: ${esc(w.last.summary)}</div>` : '<div class="wc-l">עוד לא נבדק</div>'}
+    <div class="wc-a">${w.originId && S.agents.some(a => a.id === w.originId) ? `<button class="mini ghost" data-open="${w.originId}">לשיחה</button>` : ''}<button class="mini ghost" data-w-act="check" data-w="${w.id}">בדוק עכשיו</button>${w.status === 'on' ? `<button class="mini ghost" data-w-act="pause" data-w="${w.id}">השהה</button>` : `<button class="mini ghost" data-w-act="resume" data-w="${w.id}">הפעל שוב</button>`}<button class="mini ghost" data-w-del="${w.id}">✕</button></div></div>`; }).join('') || '<div class="empty" style="padding:18px">עוד אין שומרים.</div>'}`;
+}
 function renderSchedules() {
   S.view = 'schedules'; S.current = null;
   const list = S.schedules.slice().sort((x, y) => (y.enabled - x.enabled) || ((x.nextRunAt || 9e15) - (y.nextRunAt || 9e15)));
@@ -2108,6 +2169,7 @@ function renderSchedules() {
           <button class="ghost" data-edit="${s.id}" style="padding:6px 12px;font-size:13px">עריכה</button>
         </div>${S.histOpen?.has(s.id) ? histHTML(s) : ''}</div>`;
     }).join('')}</div>` : ''}
+    ${watchersHTML()}
     <div class="hint-line" style="margin-top:22px">שגרות רצות כל עוד Agent Hub פתוח (גם ברקע, מסרגל התפריטים). ${S.settings.keepAwake === 'off' ? 'המק עלול להירדם ולפספס — אפשר להשאיר אותו ער בהגדרות.' : 'המק נשאר ער לקראת שגרה (ובזמן האזנה לאירועים כשהוא מחובר לחשמל); מכסה סגור עדיין מרדים אותו.'} ריצה שהוחמצה תרוץ כשהמחשב מתעורר, עד 6 שעות אחרי הזמן. משימה שנקטעה בגלל סגירה או עדכון ממשיכה לבד בהפעלה הבאה.</div>
   </div></div>`;
   wireTop(); renderList();
@@ -2119,7 +2181,7 @@ document.addEventListener('click', e => { const c = e.target.closest('[data-copy
 $('#main').addEventListener('click', async e => {
   const shot = e.target.closest('.shot-link');
   if (shot) { e.preventDefault(); $('#lightbox img').src = shot.src; $('#lightbox').classList.add('open'); return; }
-  const t = e.target.closest('[data-fb],[data-reflect],[data-tpl],[data-toggle],[data-run],[data-edit],[data-open],[data-copy],[data-redeliver],[data-gop],[data-addp],[data-takeover],[data-resume],[data-full],[data-skill],[data-file],[data-panetab],[data-panefile],[data-panefull],[data-paneclose],[data-artopen],[data-artinline],[data-artsave],[data-addch],[data-chedit],[data-gochan],[data-teach],[data-focuschrome],[data-teachnote],[data-teachdone],[data-hist],[data-routine],[data-pause],[data-chreset],[data-actf],[data-scan],[data-sg-go],[data-sg-edit],[data-sg-no],[data-goal-done],[data-goal-del],[data-mem-tab],[data-mem-save],[data-st-sync],[data-st-run],[data-st-edit],[data-st-done],[data-st-all],[data-par-q],[data-expand],[data-older],[data-profile]');
+  const t = e.target.closest('[data-fb],[data-reflect],[data-tpl],[data-toggle],[data-run],[data-edit],[data-open],[data-copy],[data-redeliver],[data-gop],[data-addp],[data-takeover],[data-resume],[data-full],[data-skill],[data-file],[data-panetab],[data-panefile],[data-panefull],[data-paneclose],[data-artopen],[data-artinline],[data-artsave],[data-addch],[data-chedit],[data-gochan],[data-teach],[data-focuschrome],[data-teachnote],[data-teachdone],[data-hist],[data-routine],[data-pause],[data-chreset],[data-actf],[data-scan],[data-sg-go],[data-sg-edit],[data-sg-no],[data-goal-done],[data-goal-del],[data-mem-tab],[data-mem-save],[data-st-sync],[data-st-run],[data-st-edit],[data-st-done],[data-st-all],[data-par-q],[data-boardp],[data-w-act],[data-w-del],[data-fu-del],[data-goal-measure],[data-expand],[data-older],[data-profile]');
   if (!t) return;
   if (t.matches('[data-addp]')) return openPersonaEditor(null);
   if (t.matches('[data-addch]')) return openChannelEditor(null);
@@ -2144,6 +2206,11 @@ $('#main').addEventListener('click', async e => {
     return;
   }
   if (t.matches('[data-st-all]')) { S.stAll = !S.stAll; return renderDash(); }
+  if (t.matches('[data-boardp]')) { S.boardP = t.dataset.boardp || null; return renderBoard(); }
+  if (t.matches('[data-w-act]')) { try { await api('/api/watchers/' + t.dataset.w, { method: 'POST', body: { action: t.dataset.wAct } }); toast(t.dataset.wAct === 'check' ? 'בודק עכשיו…' : t.dataset.wAct === 'pause' ? 'השומר מושהה' : 'השומר פעיל'); } catch (er) { toast(er.message); } return; }
+  if (t.matches('[data-w-del]')) { if (!confirm('למחוק את השומר?')) return; try { await api('/api/watchers/' + t.dataset.wDel, { method: 'DELETE' }); } catch (er) { toast(er.message); } return; }
+  if (t.matches('[data-fu-del]')) { try { await api('/api/followups/' + t.dataset.fuDel, { method: 'DELETE' }); toast('התזכורת בוטלה'); } catch (er) { toast(er.message); } return; }
+  if (t.matches('[data-goal-measure]')) { try { await api('/api/goals/' + t.dataset.goalMeasure, { method: 'PATCH', body: { measure: true } }); toast('📈 מודד עכשיו — יופיע כאן בעוד דקה‑שתיים'); } catch (er) { toast(er.message); } return; }
   if (t.matches('[data-par-q]')) { t.disabled = true; try { const r = await api('/api/agents/' + S.current.id + '/parallel', { method: 'POST', body: { qi: Number(t.dataset.parQ) } }); upsertSummary(r.agent); toast('⚡ רץ במקביל בשיחה נפרדת'); openAgent(r.agent.id); } catch (er) { toast(er.message); t.disabled = false; } return; }
   if (t.matches('[data-st-sync]')) { t.disabled = true; try { await api('/api/stasks/sync', { method: 'POST' }); S.stasks = { ...S.stasks, syncing: true }; renderDash(); } catch (er) { toast(er.message); } return; }
   if (t.matches('[data-st-run],[data-st-edit],[data-st-done]')) {
@@ -2359,6 +2426,9 @@ function connect() {
       if (S.view === 'agent' && S.current) { renderAgentExtra(); renderPendDock(); const i = S.current.messages.length - 1; if (i >= 0) updateMsg(i); }
     }
     if (d.type === 'mem') { S.settings.memPressure = d.pressure; if (S.view === 'settings') renderSettingsPage(); }
+    if (d.type === 'followups') { S.followups = d.followups; if (S.view === 'agent') renderAgentExtra(); }
+    if (d.type === 'watchers') { S.watchers = d.watchers; if (S.view === 'schedules') { const st = $('.scroll')?.scrollTop; renderSchedules(); if (st) $('.scroll').scrollTop = st; } if (S.view === 'agent') renderAgentExtra(); }
+    if (d.type === 'agent' && S.view === 'board' && !document.querySelector('.bfilter:hover')) { clearTimeout(S.boardT); S.boardT = setTimeout(() => { if (S.view === 'board') { const st = $('.scroll')?.scrollTop; renderBoard(); if (st) $('.scroll').scrollTop = st; } }, 300); }
     if (d.type === 'goals') { S.goals = d.goals; if (S.view === 'memory' && (S.memTab || 'about') === 'goals' && !document.activeElement?.closest?.('#goalForm')) renderGoals(); }
     if (d.type === 'stasks') { S.stasks = d.stasks; if (S.view === 'home') renderDash(); }
     if (d.type === 'suggestions') { S.suggestions = d.suggestions; renderList(); if (S.view === 'home') renderDash(); }
@@ -2447,6 +2517,7 @@ $('.side').addEventListener('click', e => {
   if (b.dataset.nav === 'settings') { $('#app').classList.remove('nav'); return renderSettingsPage(); }
   $('#app').classList.remove('nav');
   if (b.dataset.nav === 'home') renderHome();
+  if (b.dataset.nav === 'board') renderBoard();
   if (b.dataset.nav === 'artifacts') renderArtifacts();
   if (b.dataset.nav === 'activity') renderActivity();
   if (b.dataset.nav === 'memory') renderMemory();
@@ -2478,7 +2549,7 @@ document.addEventListener('keydown', e => {
 
 async function boot(reconnect) {
   const st = await api('/api/state');
-  Object.assign(S, { goals: st.goals || [], suggestions: st.suggestions || [], stasks: st.stasks || { tasks: [] }, pending: st.pending || [], vault: st.vault || [], channels: st.channels || [], models: st.models, perms: st.permissionModes, efforts: st.efforts, agents: st.agents, schedules: st.schedules || [], personas: st.personas || [], caps: st.caps, usage: st.usage, workspaces: st.workspaces, home: st.home, me: st.me || {}, settings: st.settings || {}, claudeFound: st.claudeFound, slackManifest: st.slackManifest });
+  Object.assign(S, { followups: st.followups || [], watchers: st.watchers || [], goals: st.goals || [], suggestions: st.suggestions || [], stasks: st.stasks || { tasks: [] }, pending: st.pending || [], vault: st.vault || [], channels: st.channels || [], models: st.models, perms: st.permissionModes, efforts: st.efforts, agents: st.agents, schedules: st.schedules || [], personas: st.personas || [], caps: st.caps, usage: st.usage, workspaces: st.workspaces, home: st.home, me: st.me || {}, settings: st.settings || {}, claudeFound: st.claudeFound, slackManifest: st.slackManifest });
   if (!S.models.some(m => m.id === S.draft.model)) S.draft.model = S.models[0].id;
   renderUsage(); renderSettings();
   if (reconnect) { if (S.view === 'agent' && S.current) openAgent(S.current.id); else if (S.view === 'schedules') renderSchedules(); else if (S.view === 'persona') renderPersona(S.personaView); else renderList(); return; }
@@ -2486,6 +2557,7 @@ async function boot(reconnect) {
   if (/^onb-\d$/.test(location.hash.slice(1))) openOnboarding(Number(location.hash.slice(5)));
   const h = location.hash.slice(1);
   if (h === 'schedules') renderSchedules();
+  else if (h === 'board') renderBoard();
   else if (h.startsWith('p-') && personaOf(h.slice(2))) renderPersona(h.slice(2));
   else if (h.startsWith('ch-') && S.channels.some(c => c.id === h.slice(3))) renderChannel(h.slice(3));
   else if (h === 'artifacts') renderArtifacts();
