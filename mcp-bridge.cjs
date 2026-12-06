@@ -26,6 +26,16 @@ const TOOLS = [
     },
   },
   {
+    name: 'thread_start',
+    description: "Main chat only: open a thread for one task. A worker copy of you does it in parallel inside this chat; its result comes back to you as a message starting '[עדכון מ-thread'. Returns immediately.",
+    inputSchema: { type: 'object', properties: { title: { type: 'string', description: 'Short title (2-6 words, user\'s language)' }, task: { type: 'string', description: 'Self-contained task with all needed context' } }, required: ['title', 'task'] },
+  },
+  {
+    name: 'thread_message',
+    description: 'Main chat only: send a follow-up instruction to one of your existing threads (by its id from "Your threads", or part of its title).',
+    inputSchema: { type: 'object', properties: { thread: { type: 'string' }, message: { type: 'string' } }, required: ['thread', 'message'] },
+  },
+  {
     name: 'ask_human',
     description: 'Ask the user and wait for the answer. Use it whenever something that only the user knows is unclear — what they meant, a preference, a business choice, which option, a target/number/recipient/date/account that is not written anywhere. Never guess these. Ask early, before doing the work, with ALL your questions in one call (numbered; offer short options and say which you recommend). Do not ask what a tool, the team facts, the user profile or your notes already answer. Answers are remembered for the whole team.',
     inputSchema: {
@@ -217,6 +227,8 @@ async function call(name, args = {}) {
       if (r.previous) return `You asked the user a very similar question on ${new Date(r.previous.ts).toLocaleDateString('he-IL')}: "${r.previous.q}"\nThe user answered: "${r.previous.a}"\nUse that answer unless the situation clearly changed. If it did change, ask again with ask_human and force: true.`;
       return r.answer ? `The user answered: ${r.answer}` : 'The user dismissed the question without answering. Use your best judgment.';
     }
+    case 'thread_start': return (await hub('thread_start', args)).text;
+    case 'thread_message': return (await hub('thread_message', args)).text;
     case 'list_agents': return JSON.stringify((await hub('agents', {})).agents, null, 1);
     case 'delegate': { const r = await hubWait('delegate',{ agent: args.agent, task: args.task, wait: args.wait !== false }); return r.text; }
     case 'save_skill': return (await hub('skill', args)).text;

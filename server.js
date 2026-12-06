@@ -348,6 +348,27 @@ function preview(a) {
   }
   return '';
 }
+// ---------- threads: a bot's chat is one long conversation with a "manager"; each real task runs in its own thread (a sub-agent of the same bot) ----------
+const threadsOn = () => appSettings.threads !== false;
+const isMainConv = a => threadsOn() && !!a.personaId && !a.channelId && !a.parentId && !a.threadOf && !a.scheduleId && !a.scan && ['app', 'parallel'].includes(a.source || 'app');
+function threadLines(a) {
+  const list = (a.threads || []).map(t => agents.get(t.id)).filter(Boolean);
+  if (!list.length) return '\n\nYou have no threads yet.';
+  const st = t => t.status === 'running' ? ([...pending.values()].some(p => p.agentId === t.id) ? 'WAITING for the user\'s answer' : 'working') : t.status === 'idle' ? 'done' : t.status;
+  return `\n\n# Your threads (newest last)\n${list.slice(-15).map(t => `- [${t.id}] "${String(t.title).replace(/^🧵\s*/, '')}" — ${st(t)}${t.status !== 'running' ? ` → ${preview(t).replace(/\s+/g, ' ').slice(0, 160)}` : ''}`).join('\n')}`;
+}
+const MANAGER_PROMPT = `
+
+# You are the manager of this conversation (threads)
+This chat is ONE long conversation between you and the user. You stay free to talk: real work runs in threads.
+- EVERY task the user gives you — even a small one (write something, check something, pull data, send, fix, research) — goes to a thread: call mcp__agent-hub__thread_start with a short title and a self-contained task (all the context the worker needs — it does not see this chat beyond what you write). A worker copy of you does it in a thread inside this chat; the user can open it and talk to it.
+- Several tasks in one message → several threads, in parallel. Never do long work yourself here.
+- Answer directly (no thread) only when there is no work to do: status of the threads, a question you can answer from memory/notes, small talk, or ONE clarifying question when the task is truly unclear. You have no terminal, file-writing or web tools here (by design) — don't do the task with connector tools either.
+- Something for an existing thread ("in the X task also…", "change the draft") → mcp__agent-hub__thread_message to that thread instead of a new one.
+- After starting threads reply in 1–2 short lines: what you opened. Don't repeat the task back.
+- A message starting "[עדכון מ-thread" is a worker reporting back. Tell the user what came out in 1–3 short lines (the key result + what's needed from them, if anything). If it was minor, one line. If the result unlocks the next step of something the user asked, start that thread.
+- Load the tools with ToolSearch "select:mcp__agent-hub__thread_start,mcp__agent-hub__thread_message".`;
+
 function summary(a) {
   const { messages, ...rest } = a;
   return { ...rest, preview: preview(a), turns: messages.filter(m => m.role === 'user').length, waiting: [...pending.values()].some(p => p.agentId === a.id), ...(a.channelId ? { result: lastResult(a).slice(0, 3000) } : {}) };
@@ -484,7 +505,7 @@ You are one of the user's standing agents and you handle every task that belongs
 Long-term memory: ${notes} — read it at the start of a task if it exists. When you learn something durable (account IDs, preferences, conventions, decisions, recurring issues), add a short line there. Keep it concise.${teamLines(p)}${diaryLines(p, a)}${playbookLines(p)}${lessons ? `\n\n# Lessons you learned (from "## לקחים" in your notes) — follow them\n${lessons}` : ''}
 
 # Answer style overrides any "output format" above
-The user's latest instruction: answers in chat (and in Slack/email) are short WhatsApp-style messages, and numbers go to mcp__agent-hub__show_dashboard — never tables or report sections in the chat answer. If your role describes a report/table format, use it only for files you produce (Sheets, docs, reports/ folder) or when the user explicitly asks for that table; the chat answer stays 1–5 short lines.`;
+The user's latest instruction: answers in chat (and in Slack/email) are short WhatsApp-style messages, and numbers go to mcp__agent-hub__show_dashboard — never tables or report sections in the chat answer. If your role describes a report/table format, use it only for files you produce (Sheets, docs, reports/ folder) or when the user explicitly asks for that table; the chat answer stays 1–5 short lines.${isMainConv(a || {}) ? MANAGER_PROMPT + threadLines(a) : a?.threadOf ? `\n\n# You are working in a thread\nThis conversation is ONE task that you (as the manager of your main chat with the user) opened as a thread. Do just this task. The user may talk to you here directly. Your final answer goes back to the main conversation automatically — end with the result itself (short), not a question, unless you truly need the user.` : ''}`;
 }
 function matchPrefix(text) {
   const t = text.trim(), lower = t.toLowerCase();
@@ -1325,6 +1346,12 @@ function createAgent(o) {
 }
 
 function runTurn(a, prompt, opts = {}) {
+  if (isMainConv(a) && !opts.wrapUp && !['resume', 'watchdog'].includes(opts.via)) { // manager mode: a nudge the user doesn't see
+    if (!opts.display) opts = { ...opts, display: prompt };
+    prompt = opts.via === 'thread'
+      ? `[Manager mode: a thread reported back. Update the user in 1–3 short lines; start a follow-up thread only if this unlocks the next step.]\n\n${prompt}`
+      : `[Manager mode: if this message asks for any work (even small), open one thread per task with mcp__agent-hub__thread_start (load it via ToolSearch "select:mcp__agent-hub__thread_start,mcp__agent-hub__thread_message") and reply in 1–2 lines. Answer yourself only if there's no work to do.]\n\n${prompt}`;
+  }
   const deliver = normDeliver(opts.deliver);
   // opts.display: what the user sees in the thread (the prompt may carry extra context, e.g. a channel's history)
   const files = (opts.files || []).filter(f => f && f.path && path.resolve(f.path).startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(f.path)).slice(0, 20);
@@ -1393,6 +1420,19 @@ function runTurn(a, prompt, opts = {}) {
         a.reportTo = null;
       }
     }
+    // a thread finished a piece of work → tell the main conversation (its manager writes the user a short update)
+    if (a.threadOf && !(a.queue || []).length && (msg.blocks.some(b => b.type === 'tool') || !a.reported || a.status === 'error') && !(a.interrupted && !finalText(msg))) {
+      const main = agents.get(a.threadOf);
+      if (main) {
+        a.reported = true;
+        const title = String(a.title).replace(/^🧵\s*/, '');
+        const note = `[עדכון מ-thread "${title}" (${a.id})] ${a.status === 'idle' ? 'סיים' : a.status === 'stopped' ? 'נעצר' : 'נתקע'}:\n\n${(answerWithData(msg) || msg.error || '(אין פלט)').slice(0, 6000)}`;
+        const lastU = [...main.messages].reverse().find(m => m.role === 'user' && m.via !== 'thread');
+        const item = { prompt: note, display: `↩ ${title}`, via: 'thread', threadId: a.id, deliver: lastU?.deliver };
+        if (main.status === 'running') { (main.queue ||= []).push(item); saveNow(main); emitAgent(main); }
+        else setTimeout(() => { if (agents.has(main.id)) { if (main.status === 'running') { (main.queue ||= []).push(item); saveNow(main); emitAgent(main); } else runTurn(main, note, item); } }, 400);
+      }
+    }
     // queued follow-ups (sent while the agent was busy) run next — unless the user stopped it
     if (a.queue?.length && a.status !== 'stopped') {
       const next = a.queue.shift();
@@ -1410,7 +1450,10 @@ function runTurn(a, prompt, opts = {}) {
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--model', a.model, '--permission-mode', a.permissionMode, '--append-system-prompt', systemPromptFor(a)];
   if (a.effort) args.push('--effort', a.effort);
   if (a.sessionId) args.push('--resume', a.sessionId);
-  args.push(a.chrome ? '--chrome' : '--no-chrome');
+  const mgr = isMainConv(a) && !opts.wrapUp;
+  args.push(a.chrome && !mgr ? '--chrome' : '--no-chrome');
+  // the manager of a main chat doesn't do the work itself: no terminal, file writes, web or sub-agents — it opens threads
+  if (mgr) args.push('--disallowedTools', 'Bash,Write,Edit,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task,Agent');
   // Agent Hub MCP bridge: teamwork, questions, approvals, skills, vault.
   if (PORT_ACTUAL && fs.existsSync(BRIDGE_PATH)) {
     const cfgFile = path.join(MCP_DIR, a.id + '.json');
@@ -1904,7 +1947,7 @@ function settings() {
     isApp: !!host(), launchAtLogin: !!host()?.getLoginItem?.(), ui: appSettings.ui || {},
     approvals: appSettings.approvals !== false, sensitiveTools: SENSITIVE_TOOLS, approvalCats: approvalCats(),
     keepAwake: appSettings.keepAwake || 'routines', autoResume: appSettings.autoResume !== false, port: PORT_ACTUAL,
-    askFirst: appSettings.askFirst || '', proactive: proactive(), onboarded: appSettings.onboarded ?? personas.length > 0, smartModel: smartModelOn(), learning: learningOn(), watchdog: wdMinutes(), reflect: reflectConf(), lastReflectAt: appSettings.lastReflectAt || null, maxParallel: Number(appSettings.maxParallel) || 3, parallelAuto: parallelAuto(), parallelNow: maxParallel(), parallelCeil: RAM_CEIL, memPressure, lastScanAt: appSettings.lastScanAt || null,
+    askFirst: appSettings.askFirst || '', proactive: proactive(), onboarded: appSettings.onboarded ?? personas.length > 0, smartModel: smartModelOn(), learning: learningOn(), watchdog: wdMinutes(), reflect: reflectConf(), lastReflectAt: appSettings.lastReflectAt || null, maxParallel: Number(appSettings.maxParallel) || 3, threads: threadsOn(), parallelAuto: parallelAuto(), parallelNow: maxParallel(), parallelCeil: RAM_CEIL, memPressure, lastScanAt: appSettings.lastScanAt || null,
     slack: { enabled: !!s.enabled, hasBotToken: !!s.botToken, hasAppToken: !!s.appToken, allowedUsers: s.allowedUsers || [], ownerId: s.ownerId || '', ownerName: s.ownerName || '', state: slack.status() },
   };
 }
@@ -2151,6 +2194,7 @@ const server = http.createServer(async (req, res) => {
       }
       if ([0, 10, 20, 30, 45].includes(Number(b.watchdog)) && b.watchdog !== null && b.watchdog !== '') { appSettings.watchdog = Number(b.watchdog); saveSettings(); }
       if (b.reflect && typeof b.reflect === 'object') { const c = reflectConf(); appSettings.reflect = { enabled: typeof b.reflect.enabled === 'boolean' ? b.reflect.enabled : c.enabled, day: Number.isInteger(b.reflect.day) && b.reflect.day >= 0 && b.reflect.day <= 6 ? b.reflect.day : c.day, time: /^\d{2}:\d{2}$/.test(b.reflect.time) ? b.reflect.time : c.time }; saveSettings(); }
+      if (typeof b.threads === 'boolean') { appSettings.threads = b.threads; saveSettings(); }
       if (b.maxParallel === 'auto') { appSettings.parallelMode = 'auto'; saveSettings(); nextSlot(); }
       else if ([1, 2, 3, 4, 5, 6, 8].includes(Number(b.maxParallel))) { appSettings.maxParallel = Number(b.maxParallel); appSettings.parallelMode = 'fixed'; saveSettings(); nextSlot(); }
       if (typeof b.askFirst === 'string') { appSettings.askFirst = b.askFirst.trim().slice(0, 4000); saveSettings(); }
@@ -2343,6 +2387,26 @@ const server = http.createServer(async (req, res) => {
       }
       if (op === 'agents') {
         return send(res, 200, { agents: personas.filter(x => x.id !== a.personaId).map(x => ({ id: x.id, name: x.name, handle: x.handle || null, role: String(x.role || '').replace(/\s+/g, ' ').slice(0, 300), busy: [...agents.values()].some(t => t.personaId === x.id && t.status === 'running'), browser: !!x.chrome })) });
+      }
+      if (op === 'thread_start') {
+        if (!isMainConv(a)) return send(res, 200, { text: a.threadOf ? 'You are already inside a thread — do this part yourself.' : 'Threads are only available in your main chat with the user. Do it yourself (or delegate to a teammate).' });
+        const task = String(b.task || '').trim(), title = String(b.title || task).replace(/\s+/g, ' ').trim().slice(0, 70);
+        if (!task) return send(res, 200, { text: 'Empty task.' });
+        const t = createAgent({ prompt: task, title: '🧵 ' + title, personaId: a.personaId, source: 'thread' });
+        t.threadOf = a.id;
+        (a.threads ||= []).push({ id: t.id, ts: Date.now() }); a.threads = a.threads.slice(-200);
+        runTurn(t, `[thread: ${title}]\n${task}`, { display: task, via: 'thread-start' });
+        saveNow(t); saveNow(a); emitAgent(a);
+        logActivity({ kind: 'thread', agentId: t.id, personaId: a.personaId, text: '🧵 ' + title });
+        return send(res, 200, { text: `Thread started: [${t.id}] "${title}". It works in parallel; its result will come back to you here as "[עדכון מ-thread …]". Don't wait for it.` });
+      }
+      if (op === 'thread_message') {
+        const t = agents.get(String(b.thread || '').trim()) || (a.threads || []).map(x => agents.get(x.id)).filter(Boolean).find(x => x.title.includes(String(b.thread || '').trim()));
+        if (!t || t.threadOf !== a.id) return send(res, 200, { text: `No such thread. Your threads: ${(a.threads || []).map(x => agents.get(x.id)).filter(Boolean).map(x => `[${x.id}] ${x.title}`).join(', ') || 'none'}` });
+        const msg = String(b.message || '').trim(); if (!msg) return send(res, 200, { text: 'Empty message.' });
+        if (t.status === 'running') { (t.queue ||= []).push({ prompt: msg, display: msg, via: 'thread-mgr', ts: Date.now() }); saveNow(t); emitAgent(t); return send(res, 200, { text: 'The thread is busy — your message is queued and goes in as soon as it finishes the current step.' }); }
+        runTurn(t, msg, { display: msg, via: 'thread-mgr' }); saveNow(t);
+        return send(res, 200, { text: `Sent to thread "${t.title}". Its result will come back to you.` });
       }
       if (op === 'delegate') {
         const target = findPersona(b.agent);

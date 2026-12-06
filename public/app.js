@@ -1139,7 +1139,7 @@ function renderSettingsPage(focus) {
       <button class="set-card" data-set="skills"><b>💡 מיומנויות</b><span>${(c.skills || []).length} מיומנויות · כולל מה שלימדת את הסוכנים</span></button>
       <button class="set-card" data-set="slack"><b>💬 סלאק</b><span>${st === 'connected' ? 'מחובר — אפשר להפעיל סוכנים מסלאק' : 'לא מחובר — הפעלת סוכנים מסלאק'}</span></button>
       <button class="set-card" data-set="awake"><b>☕ להשאיר את המק ער</b><span>${{ off: 'כבוי — המק עלול להירדם ולפספס שגרות', routines: 'לקראת שגרות ובזמן האזנה לאירועים (בחשמל)', always: 'תמיד, כל עוד האפליקציה פתוחה' }[S.settings.keepAwake || 'routines']}</span></button>
-      <button class="set-card" data-set="parallel"><b>🧠 עבודה במקביל</b><span>${S.settings.parallelAuto !== false ? `אוטומטי — כמה שהמחשב מחזיק (עד ${S.settings.parallelCeil || 6} בוטים, עכשיו ${S.settings.parallelNow || ''}). כשהזיכרון או המעבד עמוסים, חדשים מחכים רגע` : `קבוע — עד ${S.settings.maxParallel || 3} בוטים במקביל, השאר בתור`}${S.settings.memPressure >= 2 ? ' · ⚠️ הזיכרון לחוץ עכשיו' : ''}</span></button>
+      <button class="set-card" data-set="threads"><b>🧵 שיחה אחת + threads</b><span>${S.settings.threads !== false ? 'פעיל — כל בוט מנהל שיחה אחת ארוכה, וכל משימה נפתחת ב‑thread משלה ורצה במקביל' : 'כבוי — הבוט עושה כל משימה בעצמו בתוך השיחה'}</span></button><button class="set-card" data-set="parallel"><b>🧠 עבודה במקביל</b><span>${S.settings.parallelAuto !== false ? `אוטומטי — כמה שהמחשב מחזיק (עד ${S.settings.parallelCeil || 6} בוטים, עכשיו ${S.settings.parallelNow || ''}). כשהזיכרון או המעבד עמוסים, חדשים מחכים רגע` : `קבוע — עד ${S.settings.maxParallel || 3} בוטים במקביל, השאר בתור`}${S.settings.memPressure >= 2 ? ' · ⚠️ הזיכרון לחוץ עכשיו' : ''}</span></button>
       <button class="set-card" data-set="resume"><b>↻ המשך אוטומטי</b><span>${S.settings.autoResume !== false ? 'פעיל — משימה שנקטעה (סגירה, עדכון, קריסה) ממשיכה לבד בהפעלה הבאה' : 'כבוי — משימה שנקטעה נשארת עצורה'}</span></button>
       ${S.settings.isApp ? `<button class="set-card" data-set="login"><b>⏻ הפעלה עם המחשב</b><span>${S.settings.launchAtLogin ? 'פעיל' : 'כבוי'} — כדי שהשגרות ירוצו גם אחרי הפעלה מחדש</span></button>` : ''}
     </div></details>
@@ -1159,6 +1159,7 @@ function renderSettingsPage(focus) {
     if (k === 'slack') { $('#slackModal').classList.add('open'); renderSlack(); }
     if (k === 'login') $('#loginBtn').click();
     if (k === 'awake') { const order = ['routines', 'always', 'off'], cur = S.settings.keepAwake || 'routines', next = order[(order.indexOf(cur) + 1) % 3]; try { const r = await api('/api/settings', { method: 'POST', body: { keepAwake: next } }); S.settings = r.settings; renderSettingsPage(); } catch (er) { toast(er.message); } }
+    if (k === 'threads') { const on = S.settings.threads === false; try { const r = await api('/api/settings', { method: 'POST', body: { threads: on } }); S.settings = r.settings; renderSettingsPage(); toast(on ? '🧵 threads פעילים' : 'threads כבויים'); } catch (er) { toast(er.message); } }
     if (k === 'parallel') { const order = ['auto', 2, 3, 5], cur = S.settings.parallelAuto !== false ? 'auto' : S.settings.maxParallel || 3, next = order[(order.indexOf(cur) + 1) % order.length] || 'auto'; try { const r = await api('/api/settings', { method: 'POST', body: { maxParallel: next } }); S.settings = r.settings; renderSettingsPage(); toast(next === 'auto' ? 'אוטומטי — כמה שהמחשב מחזיק' : `קבוע: עד ${next} בוטים במקביל`); } catch (er) { toast(er.message); } }
     if (k === 'proactive') { const cur = S.settings.proactive || {}; let time = cur.time; if (!cur.enabled) { time = prompt('באיזו שעה לסרוק כל בוקר? (HH:MM)', cur.time || '08:10'); if (time === null) return; } try { const r = await api('/api/settings', { method: 'POST', body: { proactive: { enabled: !cur.enabled, time: (time || '').trim() } } }); S.settings = r.settings; renderSettingsPage(); } catch (er) { toast(er.message); } }
     if (k === 'stasks') { const c = S.stasks?.conf || {}; const opt = c.enabled === false ? { enabled: true, notify: true } : c.notify !== false ? { notify: false } : { enabled: false }; try { const r = await api('/api/settings', { method: 'POST', body: { slackTasks: opt } }); S.settings = r.settings; S.stasks = { ...S.stasks, conf: { ...c, ...opt } }; renderSettingsPage(); toast(opt.enabled === false ? 'משימות מסלאק כבויות' : opt.notify === false ? 'המשימות מופיעות בבית, בלי הודעה לסלאק' : 'פעיל + הודעה לסלאק כשבוט מסיים'); } catch (er) { toast(er.message); } }
@@ -1568,12 +1569,13 @@ function fbHTML(aid, m) {
   return ['up', 'down'].map(k => `<button class="${v === k ? 'fb on' : 'hv fb'}" data-fb="${k}" data-fba="${aid}" data-fbts="${m.ts}" title="${k === 'up' ? 'תשובה טובה' : 'לא טוב — הבוט ילמד מזה'}">${k === 'up' ? '👍' : '👎'}</button>`).join('');
 }
 function msgHTML(m, i, a) {
+  if (m.role === 'user' && m.via === 'thread') return `<div class="msg tnote" data-i="${i}"><span>↩ עדכון מה‑thread: <b dir="auto">${esc(String(m.text).replace(/^↩\s*/, ''))}</b></span></div>`;
   if (m.role === 'user') {
     const dl = hasDeliver(m.deliver) ? ` · ${ICON.mail.replace('<svg', '<svg width="11" height="11" style="vertical-align:-1px"')} ${esc(deliverLabel(m.deliver))}` : '';
     const firstU = a.routed && a.messages.findIndex(x => x.role === 'user') === i;
     const rp = firstU && personaOf(a.personaId);
     const routedLine = firstU ? `<div class="routed" dir="auto">✨ ${rp ? `נשלח ל${esc(rp.name)}` : 'נשלח לבוט כללי'}${a.routed.how === 'prefix' ? ' — כי פנית אליו בשם' : a.routed.why ? ` — ${esc(a.routed.why)}` : ''}</div>` : '';
-    return `<div class="msg user" data-i="${i}"><div><div class="bubble" dir="auto">${esc(m.text)}</div>${routedLine}${m.learned ? `<div class="learned" dir="auto" title="נשמר כלקח בזיכרון של הבוט">🧠 למדתי: ${esc(m.learned)}</div>` : ''}${m.files?.length ? `<div class="ufiles">${m.files.map(f => `<button data-file="${esc(f.path)}" title="${esc(f.path)}">📎 ${esc(f.name)}</button>`).join('')}</div>` : ''}<div class="meta">${m.via === 'resume' ? '↻ המשך אוטומטי · ' : ''}${m.via === 'group' ? '🤝 מהקבוצה · ' : ''}${m.via === 'slack' || (i === 0 && a.source === 'slack') ? 'מסלאק · ' : ''}${m.ts ? fmtClock(m.ts) : ''}${dl}</div></div></div>`;
+    return `<div class="msg user" data-i="${i}"><div><div class="bubble" dir="auto">${esc(m.text)}</div>${routedLine}${m.learned ? `<div class="learned" dir="auto" title="נשמר כלקח בזיכרון של הבוט">🧠 למדתי: ${esc(m.learned)}</div>` : ''}${m.files?.length ? `<div class="ufiles">${m.files.map(f => `<button data-file="${esc(f.path)}" title="${esc(f.path)}">📎 ${esc(f.name)}</button>`).join('')}</div>` : ''}<div class="meta">${m.via === 'thread-start' ? '🧵 המשימה שנפתחה ב‑thread · ' : m.via === 'thread-mgr' ? '🧵 מהשיחה הראשית · ' : ''}${m.via === 'resume' ? '↻ המשך אוטומטי · ' : ''}${m.via === 'group' ? '🤝 מהקבוצה · ' : ''}${m.via === 'slack' || (i === 0 && a.source === 'slack') ? 'מסלאק · ' : ''}${m.ts ? fmtClock(m.ts) : ''}${dl}</div></div></div>`;
   }
   const isLast = i === a.messages.length - 1, running = isLast && a.status === 'running';
   // Chat layout: work (tool calls + progress notes) collapses into one quiet line; the answer is a message bubble.
@@ -1743,7 +1745,7 @@ function renderAgent() {
     </div>
     ${isChat(a) ? '' : kidsHTML(a)}
     <div class="agent-body" style="position:relative">
-      <div class="scroll" id="scroll">${isChat(a) ? heroHTML(a) : ''}${isChat(a) ? `<div class="thread older" id="older">${olderBarHTML(a)}${S.olderHTML[a.id] || ''}</div>` : ''}<div class="thread" id="thread">${a.messages.map((m, i) => msgHTML(m, i, a)).join('')}</div><div class="thread" id="agentExtra" style="padding-top:0">${agentExtraHTML(a)}</div></div>
+      <div class="scroll" id="scroll">${isChat(a) ? heroHTML(a) : ''}${a.threadOf ? threadBackHTML(a) : isChat(a) ? `<div class="thread older" id="older">${olderBarHTML(a)}${S.olderHTML[a.id] || ''}</div>` : ''}<div class="thread" id="thread">${convHTML(a)}</div><div class="thread" id="agentExtra" style="padding-top:0">${agentExtraHTML(a)}</div></div>
       ${hasWorkspace(a) ? `<aside class="pane ${paneVisible(a) && S.paneSeen.has(a.id) ? 'open' : ''} ${S.paneFull ? 'full' : ''}" id="pane">${paneHTML(a)}</aside>` : ''}
     </div>
     <div class="pend-dock" id="pendDock"></div>
@@ -1841,7 +1843,7 @@ function heroTalk() { const f = $('#heroFace .bav'); if (!f) return; f.classList
 
 /* one continuous chat per bot: the bot's private conversations, newest at the bottom */
 const isChat = a => !!(a && a.personaId && !a.channelId && !a.parentId && personaOf(a.personaId));
-const chatConvs = pid => S.agents.filter(x => x.personaId === pid && !x.channelId && !x.parentId && !['scan', 'reflect'].includes(x.source)).sort((x, y) => y.updatedAt - x.updatedAt);
+const chatConvs = pid => S.agents.filter(x => x.personaId === pid && !x.channelId && !x.parentId && !x.threadOf && !['scan', 'reflect', 'thread'].includes(x.source)).sort((x, y) => y.updatedAt - x.updatedAt);
 const olderConvs = a => chatConvs(a.personaId).filter(x => x.id !== a.id && (x.createdAt || x.updatedAt) <= (a.createdAt || a.updatedAt));
 function olderBarHTML(a) { const n = olderConvs(a).length - (S.olderIds[a.id]?.length || 0); return n > 0 ? `<button class="older-btn" data-older>▲ הודעות קודמות</button>` : (S.olderIds[a.id]?.length ? '<div class="conv-start">תחילת השיחה</div>' : ''); }
 const answerOf = m => { const bl = m.blocks || [], lt = bl.map(b => b.type).lastIndexOf('tool'); return (bl.slice(lt + 1).filter(b => b.type === 'text').map(b => b.text).join('\n\n').trim() || (bl.filter(b => b.type === 'text' && b.text.trim()).at(-1)?.text || '')).trim(); };
@@ -1940,6 +1942,37 @@ function renderPane() {
   const hs = $('#hdStatus'); if (hs) { hs.className = 'hd-status st-label ' + st2; hs.textContent = PRESENCE_LABEL[st2] + (actText(sum) ? ' · ' + actText(sum) : ''); }
   const lp = $('#paneBtn'); if (lp) { lp.classList.toggle('on', computerActive(sum) || (a.status === 'running' && hasWorkspace(a))); const t = $('#livePillTxt'); if (t) t.textContent = a.status === 'running' ? (a.paused ? 'מושהה' : 'פעיל במחשב') : 'סביבת עבודה'; }
 }
+/* ---- threads: tasks the bot's manager opened inside this chat ---- */
+function convHTML(a) {
+  const th = [...(a.threads || [])].sort((x, y) => x.ts - y.ts); let k = 0, out = '';
+  a.messages.forEach((m, i) => {
+    out += msgHTML(m, i, a);
+    const next = a.messages[i + 1]?.ts ?? Infinity;
+    while (k < th.length && th[k].ts < next) out += threadCardHTML(th[k++].id);
+  });
+  while (k < th.length) out += threadCardHTML(th[k++].id);
+  return out;
+}
+function threadCardHTML(id) {
+  const t = S.agents.find(x => x.id === id); if (!t) return '';
+  const p = personaOf(t.personaId), title = String(t.title || '').replace(/^🧵\s*/, '');
+  const ask = S.pending.find(x => x.agentId === id);
+  const st = t.status === 'running' ? (ask ? 'waiting' : 'working') : t.status === 'idle' ? 'done' : t.status;
+  const line = st === 'working' ? `<i class="spin"></i> ${esc(actText(t) || 'עובד…')}` : st === 'waiting' ? `❓ ${esc(ask.kind === 'question' ? ask.question : 'מחכה לאישור שלך')}` : st === 'done' ? esc(t.preview || 'סיים') : st === 'stopped' ? 'נעצר' : `⚠️ ${esc(t.preview || 'נתקע')}`;
+  const badge = { working: 'עובד', waiting: 'מחכה לך', done: '✓ הושלם', stopped: 'נעצר', error: 'נתקע' }[st] || st;
+  return `<div class="tcard ${st}" id="tc-${id}" data-open="${id}" role="button" tabindex="0"><div class="tc-h">${p ? personaAvatar(p, 20) : '🧵'}<b dir="auto">🧵 ${esc(title)}</b><span class="tc-b ${st}">${badge}</span></div><div class="tc-l" dir="auto">${line}</div><div class="tc-f">${t.turns > 1 ? `${t.turns} הודעות · ` : ''}פתח את ה‑thread ←</div></div>`;
+}
+function threadBackHTML(a) {
+  const main = S.agents.find(x => x.id === a.threadOf), p = personaOf(a.personaId);
+  return `<div class="thread" style="padding-bottom:0"><div class="tback"><button class="chip" data-open="${a.threadOf}" ${main ? '' : 'disabled'}>→ חזרה לשיחה הראשית${p ? ' עם ' + esc(p.name) : ''}</button><span>🧵 thread — משימה אחת. אפשר לדבר כאן ישירות עם מי שעובד עליה; התוצאה חוזרת לשיחה הראשית.</span></div></div>`;
+}
+function refreshThreadCards(a) {
+  const th = $('#thread'); if (!th || !a) return;
+  for (const x of a.threads || []) {
+    const el = $('#tc-' + x.id), html = threadCardHTML(x.id);
+    if (el) el.outerHTML = html; else if (html) th.insertAdjacentHTML('beforeend', html);
+  }
+}
 function kidsHTML(a) {
   const kids = S.agents.filter(x => x.parentId === a.id);
   const parent = a.parentId && S.agents.find(x => x.id === a.parentId);
@@ -1980,7 +2013,7 @@ function agentExtraHTML(a) {
   const teachBar = a.teach && a.status === 'running' ? `<div class="teach-bar"><h4>🎓 מצב לימוד — ${esc(personaOf(a.personaId)?.name || 'הבוט')} צופה בך</h4>
       <p>עבור לכרום ובצע את התהליך בטאב שהבוט פתח (בקבוצת הטאבים שלו), צעד אחר צעד. אפשר לכתוב כאן הערות תוך כדי ("עכשיו אני מסנן לפי השבוע האחרון"). כשתסיים — לחץ "סיימתי".${a.teachNotes ? ` · ${a.teachNotes} הערות נשלחו` : ''}</p>
       <div class="acts" style="display:flex;gap:8px;flex-wrap:wrap"><input class="inp" id="teachNote" dir="auto" placeholder="הערה לבוט…" style="flex:1;min-width:200px"><button class="ghost" data-teachnote>שלח הערה</button><button class="ghost" data-focuschrome>🌐 עבור לכרום</button><button class="approve" data-teachdone ${a.teachDone ? 'disabled' : ''}>${a.teachDone ? 'מסכם…' : 'סיימתי ✓'}</button></div></div>` : '';
-  const queued = (a.queue || []).map((q, i) => `<div class="msg user"><div><div class="bubble" dir="auto" style="opacity:.55">${esc(q.prompt.length > 600 ? q.prompt.slice(0, 600) + '…' : q.prompt)}</div><div class="meta">⏳ בתור — יישלח כשהבוט יסיים את מה שהוא עושה${a.status === 'running' ? ` · <button class="linkbtn" data-par-q="${i}" title="פותח שיחה נפרדת עם אותו בוט ומתחיל עכשיו, בלי לחכות">⚡ לא קשור? תתחיל עכשיו במקביל</button>` : ''}</div></div></div>`).join('');
+  const queued = (a.queue || []).map((q, i) => q.via === 'thread' ? `<div class="msg tnote"><span>⏳ עדכון מה‑thread "${esc(String(q.display || '').replace(/^↩\s*/, ''))}" ממתין — ייכנס כשאסיים לענות</span></div>` : `<div class="msg user"><div><div class="bubble" dir="auto" style="opacity:.55">${esc(q.prompt.length > 600 ? q.prompt.slice(0, 600) + '…' : q.prompt)}</div><div class="meta">⏳ בתור — יישלח כשהבוט יסיים את מה שהוא עושה${a.status === 'running' ? ` · <button class="linkbtn" data-par-q="${i}" title="פותח שיחה נפרדת עם אותו בוט ומתחיל עכשיו, בלי לחכות">⚡ לא קשור? תתחיל עכשיו במקביל</button>` : ''}</div></div></div>`).join('');
   return teachBar + tk + pend + queued;
 }
 function renderAgentExtra() { const el = $('#agentExtra'); if (el && S.current) { if (typingInPending('#agentExtra')) return; const was = nearBottom(); el.innerHTML = agentExtraHTML(S.current); stick(was); } }
@@ -2312,6 +2345,7 @@ function connect() {
     if (d.type === 'hello') { if (connect.lost) { connect.lost = false; boot(true); } return; }
     if (d.type === 'usage') { S.usage = d.usage; renderUsage(); }
     if (d.type === 'me') S.me = d.me;
+    if (d.type === 'pending' && S.view === 'agent' && S.current?.threads?.length) setTimeout(() => refreshThreadCards(S.current), 0);
     if (d.type === 'pending') {
       const before = new Set(S.pending.map(x => x.id));
       S.pending = d.pending;
@@ -2343,7 +2377,8 @@ function connect() {
       if (S.view === 'schedules' && d.agent.scheduleId) { const st = $('.scroll')?.scrollTop; renderSchedules(); if (st) $('.scroll').scrollTop = st; } else renderList();
       if (S.view === 'persona' && d.agent.personaId === S.personaView && $('#pTasks')) { $('#pTasks').innerHTML = personaTasksHTML(personaOf(S.personaView)); updatePersonaLive(); }
       if (S.view === 'home') renderDash();
-      if (S.view === 'agent' && S.current?.id === d.agent.id) { S.current.act = d.agent.act; S.current.paused = d.agent.paused; S.current.queue = d.agent.queue; renderPane(); renderAgentExtra(); }
+      if (S.view === 'agent' && S.current?.id === d.agent.id) { S.current.act = d.agent.act; S.current.paused = d.agent.paused; S.current.queue = d.agent.queue; const nt = (d.agent.threads || []).length !== (S.current.threads || []).length; S.current.threads = d.agent.threads; if (nt) refreshThreadCards(S.current); renderPane(); renderAgentExtra(); }
+      if (S.view === 'agent' && S.current && d.agent.threadOf === S.current.id) refreshThreadCards(S.current);
       if (S.view === 'agent' && S.current && d.agent.parentId === S.current.id) { const k = $('.kids'); if (k) k.closest('.thread').outerHTML = kidsHTML(S.current); const li = S.current.messages.length - 1; if (li >= 0) updateMsg(li); }
       if (prev?.status === 'running' && d.agent.status !== 'running') notifyDone(d.agent);
       if (S.view === 'agent' && S.current?.id === d.agent.id) {
