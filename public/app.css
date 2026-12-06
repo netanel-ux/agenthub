@@ -1326,3 +1326,68 @@ body.easy .bub,body.easy .md{line-height:1.7}
 .gm-n .mini{margin-inline-start:auto}
 .spark .ln{fill:none;stroke:var(--acc);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.spark .pt{fill:var(--acc)}.spark .tgt{stroke:rgba(var(--ink-rgb),.3);stroke-dasharray:4 4}
 .g-mform{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.g-mform #gHow{flex:1;min-width:240px}
+
+/* ═══ v1.38 simple view — a WhatsApp/iMessage-like layout: a chat list, one menu, bubbles ═══ */
+#menuBtn{display:none;position:relative}
+#menuBtn .dot{position:absolute;top:5px;inset-inline-end:5px;width:7px;height:7px;background:var(--amber);display:none}
+.side-menu{display:none}
+[data-simple=on] #menuBtn{display:inline-flex}
+[data-simple=on] .side{position:relative}
+[data-simple=on] .side-menu{display:block;position:absolute;top:50px;inset-inline:10px;z-index:40;background:var(--pop,var(--surface));border:1px solid var(--line2);border-radius:16px;padding:6px;box-shadow:0 18px 50px rgba(0,0,0,.45);opacity:0;transform:translateY(-6px) scale(.98);pointer-events:none;transition:opacity .15s,transform .15s var(--ease);max-height:calc(100vh - 70px);overflow:auto}
+[data-simple=on] .side.menu-open .side-menu{opacity:1;transform:none;pointer-events:auto}
+[data-simple=on] .side-menu .nav{padding:0;margin:0;border:0}
+[data-simple=on] .side-menu .nav button{padding:10px 12px;font-size:14.5px;border-radius:10px}
+[data-simple=on] .side-menu .nav-pinned{border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
+[data-simple=on] .side-menu .side-foot{border-top:1px solid var(--line);margin-top:4px;padding:8px 6px 4px}
+[data-simple=on] .side{width:300px}
+[data-simple=on] .list{padding:4px 6px 12px}
+
+/* chat rows */
+.item.cl{display:flex;align-items:center;gap:12px;padding:9px 10px;border-radius:14px;min-height:66px;border:0;background:none;width:100%;color:var(--text);font:inherit;text-align:start}
+.item.cl + .item.cl{margin-top:1px}
+.item.cl:hover{background:rgba(var(--ink-rgb),.045)}
+.item.cl.active{background:rgba(var(--ink-rgb),.08)}
+.cl-av{flex:none;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-size:22px;background:var(--surface3);overflow:hidden;position:relative}
+.cl-av .bav{--s:46px}
+.cl-av.warn{background:rgba(251,191,36,.16)}
+.cl-av .live-dot{position:absolute;bottom:1px;inset-inline-end:1px;width:12px;height:12px;border-radius:50%;background:var(--green);border:2px solid var(--panel)}
+.cl-b{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.cl-top,.cl-bot{display:flex;align-items:center;gap:8px;min-width:0}
+.cl-top .nm{flex:1;min-width:0;font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
+.cl-t{flex:none;font-size:11.5px;color:var(--dim)}
+.cl-l{flex:1;min-width:0;font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cl-l.warn{color:var(--amber);font-weight:500}
+.cl-l.live{color:var(--green)}
+.cl-n{flex:none;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--green);color:#04130b;font-size:11.5px;font-weight:700;display:grid;place-items:center}
+.cl-n.warn{background:var(--amber);color:#1a1200}
+.cl-n:empty{min-width:10px;width:10px;height:10px;padding:0}
+.cl-t.hot{color:var(--green);font-weight:600}
+.item.cl.pin{background:rgba(251,191,36,.07);margin-bottom:6px}
+.item.cl.pin:hover{background:rgba(251,191,36,.12)}
+.cl-sec{font-size:12px;color:var(--dim);padding:14px 12px 4px;font-weight:600}
+.cl-add{display:flex;align-items:center;justify-content:center;gap:8px;width:calc(100% - 12px);margin:12px 6px 4px;padding:11px;border-radius:14px;border:1px dashed var(--line2);color:var(--muted);font:inherit;font-size:14px;background:none;cursor:pointer}
+.cl-add:hover{color:var(--text);border-color:var(--muted);background:rgba(var(--ink-rgb),.03)}
+
+/* date separators in a chat */
+.daysep{align-self:center;margin:14px auto 6px;padding:4px 12px;border-radius:10px;background:var(--surface2);color:var(--muted);font-size:12px;font-weight:500;width:fit-content}
+
+/* slim hero (no big face) */
+.hero.slim{height:0}
+.hero.slim .hero-in{height:auto;padding-top:8px}
+[data-simple=on] #main:not(.has-plan) .hero.slim{display:none}
+
+/* hide the dense, technical layers */
+[data-simple=on] .team-sec,[data-simple=on] .feed-sec,
+[data-simple=on] .did,[data-simple=on] .tc-tech,
+[data-simple=on] .msg.bot.running .work .acts-group,
+[data-simple=on] .msg-foot .hv:not(:first-child){display:none!important}
+
+/* bubbles */
+[data-simple=on] .turn-card{width:auto;max-width:min(620px,86%);border-radius:18px;border-start-end-radius:18px;border-end-start-radius:18px;border-end-end-radius:6px;background:var(--surface2);border-color:transparent}
+[data-simple=on] .msg.bot .msg-foot{font-size:11px}
+/* chat header like WhatsApp: avatar + name + status, always on top */
+[data-simple=on] .chat-mode .topbar{position:relative;border-bottom:1px solid var(--line);background:var(--panel);min-height:58px}
+[data-simple=on] .chat-mode .topbar .hd-who{visibility:visible}
+/* system notes: one short line, full text on hover */
+[data-simple=on] .tnote{max-width:min(560px,80%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+[data-simple=on] .tnote:hover{white-space:normal}

@@ -2379,7 +2379,7 @@ const server = http.createServer(async (req, res) => {
       if (typeof b.learning === 'boolean') { appSettings.learning = b.learning; saveSettings(); }
       if (typeof b.onboarded === 'boolean') { appSettings.onboarded = b.onboarded; saveSettings(); }
       if (b.ui && typeof b.ui === 'object') { // look & feel (v1.32): validated against the allowed values
-        const ok = { face: ['classic', 'anime', 'toon', 'robot'], theme: ['night', 'navy', 'plum', 'forest', 'light'], buttons: ['mono', 'accent'], bubble: ['gray', 'accent'], wall: ['none', 'dots', 'glow', 'grid'], font: ['heebo', 'rubik', 'assistant', 'varela'], size: ['s', 'm', 'l', 'xl'], faceColors: ['auto', 'pastel', 'vivid', 'mono'], motion: ['on', 'off'] };
+        const ok = { face: ['classic', 'anime', 'toon', 'robot'], theme: ['night', 'navy', 'plum', 'forest', 'light'], buttons: ['mono', 'accent'], bubble: ['gray', 'accent'], wall: ['none', 'dots', 'glow', 'grid'], font: ['heebo', 'rubik', 'assistant', 'varela'], size: ['s', 'm', 'l', 'xl'], faceColors: ['auto', 'pastel', 'vivid', 'mono'], motion: ['on', 'off'], simple: ['on', 'off'] };
         const u = { ...(appSettings.ui || {}) };
         for (const [k, v] of Object.entries(b.ui)) { if (ok[k]?.includes(v)) u[k] = v; else if (k === 'accent' && (v === null || /^#[0-9a-f]{6}$/i.test(String(v)))) u.accent = v; }
         appSettings.ui = u; saveSettings(); broadcast({ type: 'settings', settings: settings() });

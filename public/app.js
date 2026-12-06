@@ -89,14 +89,15 @@ function eyesSVG(state) {
   return `<g class="lid"><g class="look">${eye(36, 'l')}${eye(64, 'r')}</g></g>`;
 }
 // ---- look & feel (v1.32): face style, colors, theme — chosen on the "עיצוב" page, applied everywhere ----
-const UI_DEF = { face: 'classic', theme: 'night', accent: null, buttons: 'mono', bubble: 'gray', wall: 'none', font: 'heebo', size: 'm', faceColors: 'auto', motion: 'on' };
+const UI_DEF = { face: 'classic', theme: 'night', accent: null, buttons: 'mono', bubble: 'gray', wall: 'none', font: 'heebo', size: 'm', faceColors: 'auto', motion: 'on', simple: 'on' };
 function uiConf() { let cached = {}; if (!S.settings?.ui) try { cached = JSON.parse(localStorage.getItem('ui') || '{}'); } catch {} return { ...UI_DEF, ...cached, ...(S.settings?.ui || {}), ...(S.uiPreview || {}) }; }
 const hslHex = (h, sat, l) => { sat /= 100; l /= 100; const k = n => (n + h / 30) % 12, a = sat * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1))); return '#' + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join(''); };
 const hexHue = hex => { const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; if (!d) return 0; let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return Math.round(h * 60 + 360) % 360; };
 const FONTS = { heebo: ['Heebo', 'Heebo:wght@300;400;500;600;700'], rubik: ['Rubik', 'Rubik:wght@400;500;600;700'], assistant: ['Assistant', 'Assistant:wght@400;500;600;700'], varela: ['Varela Round', 'Varela+Round'] };
 function applyUI() {
   const u = uiConf(), r = document.documentElement;
-  for (const k of ['theme', 'buttons', 'bubble', 'wall', 'motion']) r.dataset[k] = u[k];
+  for (const k of ['theme', 'buttons', 'bubble', 'wall', 'motion', 'simple']) r.dataset[k] = u[k];
+  placeSideMenu(u.simple !== 'off');
   const acc = u.accent || '#8B5CF6', n = parseInt(acc.slice(1), 16);
   r.style.setProperty('--acc', acc); r.style.setProperty('--acc-rgb', `${n >> 16 & 255},${n >> 8 & 255},${n & 255}`);
   const [fam, q] = FONTS[u.font] || FONTS.heebo;
@@ -527,14 +528,55 @@ function toolHTML(b, running) {
 /* ---------------- sidebar ---------------- */
 // The rail is built around entities (team, channels) — not a date-sorted chat history.
 const computerActive = a => a.status === 'running' && a.chrome && /claude-in-chrome/.test(a.act?.name || '');
+const isSimple = () => uiConf().simple !== 'off';
+// simple view: the page links, usage and "needs you" live in one menu behind ☰, the sidebar is just the chat list
+function placeSideMenu(on) {
+  const menu = $('#sideMenu'), side = $('.side'); if (!menu || !side) return;
+  const parts = ['#quick', '.nav-pinned', '.side-foot'].map(x => document.querySelector(x)).filter(Boolean);
+  if (on) parts.forEach(n => { if (n.parentElement !== menu) menu.appendChild(n); });
+  else { const list = $('#list'); for (const n of parts) if (n.parentElement === menu) { if (n.id === 'quick') side.insertBefore(n, list); else side.appendChild(n); } }
+}
+function toggleSideMenu(e, force) { e?.stopPropagation?.(); const side = $('.side'); if (!side) return; side.classList.toggle('menu-open', force ?? !side.classList.contains('menu-open')); }
+document.addEventListener('click', e => { const side = $('.side'); if (!side?.classList.contains('menu-open')) return; if (e.target.closest('#sideMenu [data-nav], #sideMenu button') || !e.target.closest('#sideMenu, #menuBtn')) side.classList.remove('menu-open'); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('.side')?.classList.remove('menu-open'); });
+const SEEN_KEY = 'seenChats';
+function seenMap() { try { const raw = localStorage.getItem(SEEN_KEY); if (!raw) { const m = { _init: Date.now() }; localStorage.setItem(SEEN_KEY, JSON.stringify(m)); return m; } return JSON.parse(raw); } catch { return {}; } }
+function markSeen(key) { try { const m = seenMap(); m[key] = Date.now(); localStorage.setItem(SEEN_KEY, JSON.stringify(m)); } catch {} }
+function fmtListTime(t) { if (!t) return ''; const d = new Date(t), now = new Date(), days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5); return days === 0 ? fmtClock(t) : days === 1 ? 'אתמול' : days < 7 ? ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'][d.getDay()] : d.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' }); }
+function chatListHTML() {
+  const seen = seenMap(), rows = [];
+  for (const p of S.personas) {
+    const tasks = S.agents.filter(a => a.personaId === p.id && !a.channelId && !['watch', 'measure'].includes(a.source));
+    const last = chatConvs(p.id)[0], t = Math.max(0, ...tasks.map(a => a.updatedAt || 0));
+    const run = tasks.find(a => a.status === 'running'), waits = S.pending.filter(x => tasks.some(a => a.id === x.agentId)).length;
+    const line = waits ? `<span class="cl-l warn">✋ מחכה לתשובה שלך</span>` : run ? `<span class="cl-l live">${esc(actText(run) || 'עובד…')}</span>` : `<span class="cl-l" dir="auto">${esc(last?.preview || roleLine(p))}</span>`;
+    const unread = !waits && !run && last && last.status !== 'running' && (last.updatedAt || 0) > (seen['p:' + p.id] || seen._init || 0) && last.turns > 0 && !(S.view === 'agent' && S.current?.personaId === p.id);
+    const active = S.view === 'persona' && S.personaView === p.id || (S.view === 'agent' && S.current?.personaId === p.id && !S.current?.channelId);
+    rows.push({ t, html: `<div class="item bot cl ${active ? 'active' : ''}" data-pid="${p.id}" role="button" tabindex="0">${personaAvatar(p, 44)}<span class="cl-b"><span class="cl-top"><span class="nm" dir="auto">${esc(p.name)}</span><span class="cl-t ${unread || waits ? 'hot' : ''}">${esc(fmtListTime(t))}</span></span><span class="cl-bot">${line}${waits ? `<span class="cl-n warn">${waits}</span>` : unread ? '<span class="cl-n"></span>' : ''}</span></span></div>` });
+  }
+  for (const c of S.channels) {
+    const ag = S.agents.filter(a => a.channelId === c.id), t = Math.max(c.updatedAt || 0, ...ag.map(a => a.updatedAt || 0));
+    const run = ag.some(a => a.status === 'running'), waits = S.pending.filter(x => ag.some(a => a.id === x.agentId)).length;
+    const active = (S.view === 'channel' && S.channelView === c.id) || (S.view === 'agent' && S.current?.channelId === c.id);
+    rows.push({ t, html: `<div class="item cl ${active ? 'active' : ''}" data-ch="${c.id}" role="button" tabindex="0"><span class="cl-av">${esc(c.emoji || '#')}</span><span class="cl-b"><span class="cl-top"><span class="nm" dir="auto">${esc(c.name)}</span><span class="cl-t">${esc(fmtListTime(t))}</span></span><span class="cl-bot">${waits ? '<span class="cl-l warn">✋ מחכה לך</span>' : run ? '<span class="cl-l live">הצוות עובד…</span>' : `<span class="cl-l" dir="auto">קבוצה · ${(c.members || []).length} בוטים</span>`}${waits ? `<span class="cl-n warn">${waits}</span>` : ''}</span></span></div>` });
+  }
+  rows.sort((x, y) => y.t - x.t);
+  const gen = S.agents.filter(a => !a.personaId && !a.channelId);
+  const pend = S.pending.length;
+  return `${pend ? `<button class="item cl pin" data-nav="pending"><span class="cl-av warn">✋</span><span class="cl-b"><span class="cl-top"><span class="nm">צריך אותך</span></span><span class="cl-bot"><span class="cl-l">${pend === 1 ? 'בוט אחד מחכה לתשובה' : pend + ' בוטים מחכים לתשובה'}</span><span class="cl-n warn">${pend}</span></span></span></button>` : ''}
+    ${rows.map(r => r.html).join('') || `<button class="item" data-addp style="color:var(--muted)"><span class="em">+</span><span class="t">הגדר בוט ראשון</span></button>`}
+    ${gen.length ? `<div class="item cl ${S.view === 'general' ? 'active' : ''}" data-general role="button" tabindex="0"><span class="cl-av">🤖</span><span class="cl-b"><span class="cl-top"><span class="nm">משימות בלי בוט</span></span><span class="cl-bot"><span class="cl-l">${gen.length} שיחות</span></span></span></div>` : ''}
+    <button class="cl-add" data-addp>+ בוט חדש</button>`;
+}
 function renderList() {
   const el = $('#list');
   const pc = S.pending.length;
   document.title = pc ? `(${pc}) Agent Hub` : 'Agent Hub';
   const on = S.schedules.filter(s => s.enabled).length;
   const setCnt = (id, n, warn) => { const c = $(id); if (!c) return; c.textContent = n || ''; c.style.display = n ? '' : 'none'; c.classList.toggle('warn', !!warn); };
-  setCnt('#schedCnt', on); setCnt('#pendCnt', pc, true); setCnt('#suggCnt', (S.suggestions || []).filter(x => x.status === 'new').length);
+  setCnt('#schedCnt', on); setCnt('#pendCnt', pc, true); { const md = $('#menuDot'); if (md) md.style.display = pc || (S.suggestions || []).some(x => x.status === 'new') ? '' : 'none'; } setCnt('#suggCnt', (S.suggestions || []).filter(x => x.status === 'new').length);
   document.querySelectorAll('.side [data-nav]').forEach(b => b.classList.toggle('on', { home: S.view === 'home', board: S.view === 'board', routines: S.view === 'schedules', artifacts: S.view === 'artifacts', activity: S.view === 'activity', memory: S.view === 'memory', settings: S.view === 'settings' || S.view === 'design' }[b.dataset.nav] || false));
+  if (isSimple()) { el.innerHTML = chatListHTML(); return; }
   const team = S.personas.length
     ? byRecent(S.personas).map(p => {
         const tasks = S.agents.filter(a => a.personaId === p.id);
@@ -884,12 +926,12 @@ function dashHTML() {
   const since = Date.now() - 24 * 3600e3;
   const done = S.agents.filter(a => a.status !== 'running' && a.updatedAt >= since && !a.parentId && !a.channelId && !HIDDEN_SRC.includes(a.source)).slice(0, 8);
   const failed = done.filter(a => a.status === 'error').length;
-  const team = S.personas.length ? `<div class="dash-sec"><div class="sec-h"><b>הצוות שלך</b><span>${S.personas.filter(p => ['working', 'thinking', 'waiting', 'paused'].includes(presence(p.id).state)).length} פעילים עכשיו</span></div>
+  const team = S.personas.length ? `<div class="dash-sec team-sec"><div class="sec-h"><b>הצוות שלך</b><span>${S.personas.filter(p => ['working', 'thinking', 'waiting', 'paused'].includes(presence(p.id).state)).length} פעילים עכשיו</span></div>
     <div class="roster">${byRecent(S.personas).map(p => { const pr = presence(p.id); const ac = ['working', 'thinking', 'waiting', 'paused'].includes(pr.state) ? actText(pr.task) : pr.task ? `אחרון: ${pr.task.title}` : (roleLine(p)); return `<button class="mate" data-gop="${p.id}">${personaAvatar(p, 44)}<span class="info"><span class="nm" dir="auto">${esc(p.name)}</span><span class="st-label ${pr.state}">${PRESENCE_LABEL[pr.state]}</span><span class="ac" dir="auto" title="${esc(ac)}">${esc(ac)}</span></span></button>`; }).join('')}<button class="mate add" data-addp>+ בוט חדש</button></div></div>`
     : `<div class="dash-sec"><div class="sec-h"><b>הצוות שלך</b></div><button class="mate add" data-addp style="padding:18px">+ הגדר את הבוט הראשון — מתכנת, מנהל קמפיינים, עוזר אישי…</button></div>`;
   const brief = `<div class="dash-sec"><div class="sec-h"><b>${pend.length ? '✋ צריך אותך' : '✓ שום דבר לא מחכה לך'}</b><span>${pend.length ? `${pend.length === 1 ? 'בוט אחד צריך' : pend.length + ' בוטים צריכים'} תשובה או אישור כדי להמשיך` : ''}${done.length ? ` · ${done.length} משימות טופלו ב‑24 השעות האחרונות${failed ? ` (${failed} נכשלו)` : ''}` : ''}</span></div>
     <div id="pendList">${pend.map(pendingCardHTML).join('')}</div></div>`;
-  const feed = done.length ? `<div class="dash-sec"><div class="sec-h"><b>מה טופל</b></div><div class="feed">${done.map(a => { const p = personaOf(a.personaId); return `<button class="trow" data-open="${a.id}">${avatarHTML(p, stateOfTask(a), 24)}<span class="tt" dir="auto">${p ? esc(p.name) + ' · ' : ''}${esc(a.title)}</span><span class="pv" dir="auto">${esc(a.preview || '')}</span><span class="tm">${fmtWhen(a.updatedAt)}</span></button>`; }).join('')}</div></div>` : '';
+  const feed = done.length ? `<div class="dash-sec feed-sec"><div class="sec-h"><b>מה טופל</b></div><div class="feed">${done.map(a => { const p = personaOf(a.personaId); return `<button class="trow" data-open="${a.id}">${avatarHTML(p, stateOfTask(a), 24)}<span class="tt" dir="auto">${p ? esc(p.name) + ' · ' : ''}${esc(a.title)}</span><span class="pv" dir="auto">${esc(a.preview || '')}</span><span class="tm">${fmtWhen(a.updatedAt)}</span></button>`; }).join('')}</div></div>` : '';
   return brief + team + suggHTML() + stasksHTML() + feed;
 }
 function renderDash() { const d = $('#dash'); if (d && S.view === 'home') { const typing = typingInPending('#dash .pcard') || (/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) && document.activeElement.closest('.sugg, .stask')); if (!typing) d.innerHTML = dashHTML(); } }
@@ -1208,6 +1250,7 @@ function renderDesign() {
         <div class="ds-pv-acts"><button class="primary">כפתור ראשי</button><span class="live-line"><i class="spin p"></i>עובד על זה…</span></div></div>
     </div>
 
+    <div class="ds-sec"><h3>🧭 תצוגה</h3><div class="ds-row">${opt('simple', 'on', u.simple !== 'off', '💬 פשוטה — כמו וואטסאפ: רשימת צ׳אטים ושיחה נקייה')}${opt('simple', 'off', u.simple === 'off', '🛠 מתקדמת — פנים גדולות, כל הפרטים הטכניים והתפריטים')}</div></div>
     <div class="ds-sec"><h3>😊 סגנון הפנים של הבוטים</h3><div class="ds-grid four">${FACE_STYLES.map(([k, n, d]) => opt('face', k, u.face === k, `<div class="ds-faces">${facesIn(k, ['idle', 'done', 'working'])}</div><b>${n}</b><small>${d}</small>`)).join('')}</div></div>
 
     <div class="ds-sec"><h3>🌗 ערכת צבעים</h3><div class="ds-grid five">${THEMES.map(([k, n, bg, sf]) => opt('theme', k, u.theme === k, `<span class="ds-theme" style="background:${bg}"><i style="background:${sf}"></i><i style="background:${sf};width:40%"></i><em style="background:${u.accent || '#8B5CF6'}"></em></span><b>${n}</b>`)).join('')}</div></div>
@@ -1752,11 +1795,12 @@ function renderAgent() {
       <button class="icon-btn menu-toggle" id="menuT">${ICON.menu}</button>
       <button class="hd-who" ${hp ? `data-gop="${hp.id}"` : ''}>${hp ? personaAvatar(hp, 32) : avatarHTML(null, stateOfTask(hsum), 32)}<span class="hd-txt"><span class="hd-name" dir="auto">${esc(hp ? hp.name : 'בוט כללי')}${isChat(a) ? '' : `<span class="hd-task"> · ${esc(a.title.slice(0, 60))}</span>`}</span><span class="hd-status st-label ${stateOfTask(hsum)}" id="hdStatus" dir="auto">${esc(PRESENCE_LABEL[stateOfTask(hsum)] + (actText(hsum) ? ' · ' + actText(hsum) : ''))}</span></span></button>
       <span style="flex:1"></span>
-      ${isChat(a) ? `<button class="chip" data-profile="${hp.id}" title="תפקיד, שגרות, קבצים, נושא חדש">פרופיל</button>` : ''}
+      ${isChat(a) && !isSimple() ? `<button class="chip" data-profile="${hp.id}" title="תפקיד, שגרות, קבצים, נושא חדש">פרופיל</button>` : ''}
       ${a.source === 'slack' ? `<span class="chip">${ICON.slack} סלאק</span>` : ''}
       ${a.channelId && S.channels.find(c => c.id === a.channelId) ? `<button class="chip" data-gochan="${a.channelId}"># ${esc(S.channels.find(c => c.id === a.channelId).name)}</button>` : ''}
       ${sched ? `<button class="chip" id="openSched">${ICON.clock} ${esc(freqText(sched.freq))}</button>` : ''}
       <div class="hd-more"><button class="chip ico" id="hdMore" title="עוד">⋯</button><div class="hd-menu" id="hdMenu">
+        ${isChat(a) && isSimple() ? `<button data-profile="${hp.id}">👤 פרופיל הבוט — תפקיד, שגרות, קבצים</button>` : ''}
         ${sched ? '' : `<button id="schedThis">${ICON.clock} לעשות את זה כל יום / כל שבוע</button>`}
         <button id="revealBtn">${ICON.folder.replace('<svg', '<svg width="14" height="14"')} פתח את התיקייה של הבוט</button>
       </div></div>
@@ -1791,6 +1835,7 @@ function renderAgent() {
 }
 /* the bot's face, big and centered; what it does or says comes out of it in a speech bubble */
 function heroHTML(a) {
+  if (isSimple()) return `<div class="hero slim" id="hero"><div class="hero-in"><div class="hero-plan" id="heroPlan"></div></div></div>`;
   const p = personaOf(a.personaId), sum = S.agents.find(x => x.id === a.id) || a;
   return `<div class="hero" id="hero"><div class="hero-in"><div class="hero-face" id="heroFace" data-state="${stateOfTask(sum)}">${avatarHTML(p, stateOfTask(sum), 104)}</div><div class="hero-name" dir="auto">${esc(p.name)}</div><div class="hero-say" id="heroSay" dir="auto"></div><div class="hero-plan" id="heroPlan"></div></div></div><div class="hero-space"></div>`;
 }
@@ -1844,7 +1889,7 @@ function updateHeroPlan(a) {
 addEventListener('click', e => { if (!e.target.closest?.('[data-hp]')) return; S.hpOpen = !$('#heroPlan .hp')?.classList.contains('open'); if ($('#main')?.classList.contains('hero-mini')) S.hpOpen = true; const el = $('#heroPlan'); if (el) el._html = null; updateHeroPlan(S.current); });
 function updateHero() {
   const a = S.current; if (!isChat(a) || S.view !== 'agent') return;
-  const face = $('#heroFace'), say = $('#heroSay'); if (!face || !say) return;
+  const face = $('#heroFace'), say = $('#heroSay'); if (!face || !say) { updateHeroPlan(a); return; }
   const sum = S.agents.find(x => x.id === a.id) || a, st = stateOfTask(sum);
   const was = S.heroPrev[a.id]; S.heroPrev[a.id] = a.status;
   if (was === 'running' && a.status !== 'running') {
@@ -1966,7 +2011,11 @@ function renderPane() {
 /* ---- threads: tasks the bot's manager opened inside this chat ---- */
 function convHTML(a) {
   const th = [...(a.threads || [])].sort((x, y) => x.ts - y.ts); let k = 0, out = '';
+  let lastDay = null;
   a.messages.forEach((m, i) => {
+    const day = m.ts ? new Date(m.ts).toDateString() : lastDay;
+    if (day && day !== lastDay && isSimple()) { const d = new Date(m.ts), diff = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(m.ts).setHours(0, 0, 0, 0)) / 864e5); out += `<div class="daysep"><span>${diff === 0 ? 'היום' : diff === 1 ? 'אתמול' : d.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric' })}</span></div>`; }
+    lastDay = day;
     out += msgHTML(m, i, a);
     const next = a.messages[i + 1]?.ts ?? Infinity;
     while (k < th.length && th[k].ts < next) out += threadCardHTML(th[k++].id);
@@ -2078,7 +2127,7 @@ async function openAgent(id, preset) {
   try {
     const a = preset && preset.messages ? preset : (await api('/api/agents/' + id)).agent;
     if (S.current?.id !== a.id) S.turnDeliver = { email: '', slack: '' };
-    S.current = a; renderAgent(); history.replaceState(null, '', '#' + id);
+    S.current = a; if (a.personaId) markSeen('p:' + a.personaId); renderAgent(); history.replaceState(null, '', '#' + id);
   } catch (e) { toast(e.message); renderHome(); }
 }
 function upsertSummary(sum) {
