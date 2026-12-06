@@ -533,6 +533,7 @@ const isSimple = () => uiConf().simple !== 'off';
 function placeSideMenu(on) {
   const menu = $('#sideMenu'), side = $('.side'); if (!menu || !side) return;
   const parts = ['#quick', '.nav-pinned', '.side-foot'].map(x => document.querySelector(x)).filter(Boolean);
+  const nb = $('#newBtn'); if (nb) nb.title = on ? 'בוט חדש' : 'משימה חדשה (⌘N)';
   if (on) parts.forEach(n => { if (n.parentElement !== menu) menu.appendChild(n); });
   else { const list = $('#list'); for (const n of parts) if (n.parentElement === menu) { if (n.id === 'quick') side.insertBefore(n, list); else side.appendChild(n); } }
 }
@@ -960,7 +961,7 @@ function renderHome() {
   history.replaceState(null, '', '#');
 }
 function wireTop() {
-  $('#main')?.classList.remove('chat-mode'); $('#menuT')?.addEventListener('click', e => { e.stopPropagation(); $('#app').classList.toggle('nav'); }); }
+  $('#main')?.classList.remove('chat-mode', 'bp-open'); $('#menuT')?.addEventListener('click', e => { e.stopPropagation(); $('#app').classList.toggle('nav'); }); }
 
 /* ---------------- persona (agent) page ---------------- */
 function personaTasksHTML(p) {
@@ -1801,12 +1802,13 @@ function renderAgent() {
   const hp = personaOf(a.personaId), hsum = S.agents.find(x => x.id === a.id) || a;
   $('#main').innerHTML = `<div class="topbar hdr">
       <button class="icon-btn menu-toggle" id="menuT">${ICON.menu}</button>
-      <button class="hd-who" ${hp ? `data-gop="${hp.id}"` : ''}>${hp ? personaAvatar(hp, 32) : avatarHTML(null, stateOfTask(hsum), 32)}<span class="hd-txt"><span class="hd-name" dir="auto">${esc(hp ? hp.name : 'בוט כללי')}${isChat(a) ? '' : `<span class="hd-task"> · ${esc(a.title.slice(0, 60))}</span>`}</span><span class="hd-status st-label ${stateOfTask(hsum)}" id="hdStatus" dir="auto">${esc(PRESENCE_LABEL[stateOfTask(hsum)] + (actText(hsum) ? ' · ' + actText(hsum) : ''))}</span></span></button>
+      <button class="hd-who" ${hp ? (isSimple() && isChat(a) ? 'data-binfo' : `data-gop="${hp.id}"`) : ''} title="${isSimple() && isChat(a) ? 'פרטי הבוט, המסך שלו והשגרות' : ''}">${hp ? personaAvatar(hp, 32) : avatarHTML(null, stateOfTask(hsum), 32)}<span class="hd-txt"><span class="hd-name" dir="auto">${esc(hp ? hp.name : 'בוט כללי')}${isChat(a) ? '' : `<span class="hd-task"> · ${esc(a.title.slice(0, 60))}</span>`}</span><span class="hd-status st-label ${stateOfTask(hsum)}" id="hdStatus" dir="auto">${esc(PRESENCE_LABEL[stateOfTask(hsum)] + (actText(hsum) ? ' · ' + actText(hsum) : ''))}</span></span></button>
       <span style="flex:1"></span>
       ${isChat(a) && !isSimple() ? `<button class="chip" data-profile="${hp.id}" title="תפקיד, שגרות, קבצים, נושא חדש">פרופיל</button>` : ''}
       ${a.source === 'slack' ? `<span class="chip">${ICON.slack} סלאק</span>` : ''}
       ${a.channelId && S.channels.find(c => c.id === a.channelId) ? `<button class="chip" data-gochan="${a.channelId}"># ${esc(S.channels.find(c => c.id === a.channelId).name)}</button>` : ''}
       ${sched ? `<button class="chip" id="openSched">${ICON.clock} ${esc(freqText(sched.freq))}</button>` : ''}
+      ${isSimple() && isChat(a) && hp ? `<button class="chip ico binfo-btn ${S.binfo ? 'on' : ''}" data-binfo title="פרטי הבוט"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>` : ''}
       <div class="hd-more"><button class="chip ico" id="hdMore" title="עוד">⋯</button><div class="hd-menu" id="hdMenu">
         ${isChat(a) && isSimple() ? `<button data-profile="${hp.id}">👤 פרופיל הבוט — תפקיד, שגרות, קבצים</button>` : ''}
         ${sched ? '' : `<button id="schedThis">${ICON.clock} לעשות את זה כל יום / כל שבוע</button>`}
@@ -1821,8 +1823,10 @@ function renderAgent() {
       ${hasWorkspace(a) ? `<aside class="pane ${paneVisible(a) && S.paneSeen.has(a.id) ? 'open' : ''} ${S.paneFull ? 'full' : ''}" id="pane">${paneHTML(a)}</aside>` : ''}
     </div>
     <div class="pend-dock" id="pendDock"></div>
-    ${composerHTML(false)}`;
+    ${composerHTML(false)}
+    ${isSimple() && isChat(a) && hp ? `<aside class="bpanel ${S.binfo ? 'open' : ''}" id="bpanel">${S.binfo ? botPanelHTML(a) : ''}</aside>` : ''}`;
   wireComposer(); wireTop(); renderPendDock();
+  $('#main').classList.toggle('bp-open', !!(S.binfo && $('#bpanel')));
   $('#hdMore')?.addEventListener('click', e => { e.stopPropagation(); $('#hdMenu').classList.toggle('open'); });
   $('#paneBtn')?.addEventListener('click', () => { if (paneVisible(a)) { S.paneClosed.add(a.id); S.paneOpened.delete(a.id); } else { S.paneClosed.delete(a.id); S.paneOpened.add(a.id); } S.paneFull = false; if (!$('#pane')) return renderAgent(); syncPane(a); });
   // smooth slide-in the first time this task's workspace appears
@@ -1886,6 +1890,52 @@ function heroPlanHTML(pl) {
   return `<div class="hp${open ? ' open' : ''}"><button class="hp-h" data-hp title="${open ? 'הסתר את השלבים' : 'הצג את כל השלבים'}">📋 ${head}<span class="pl-bar"><i style="width:${Math.round(100 * d / n)}%"></i></span><span class="hp-chev">▾</span></button>
     ${open ? `<div class="hp-b">${pl.goal ? `<div class="pl-goal" dir="auto">🎯 ${esc(pl.goal)}</div>` : ''}<ol>${pl.steps.map(x => `<li class="${x.st}"><span class="pl-i">${ic[x.st] || ic.todo}</span><span dir="auto">${esc(x.text)}${x.note ? `<small dir="auto">${esc(x.note)}</small>` : ''}</span></li>`).join('')}</ol></div>` : ''}</div>`;
 }
+/* simple view: the bot's info panel (its screen, what it's doing, routines, watchers, reminders, goals) */
+S.binfo = localStorage.getItem('binfo') === '1';
+function botPanelHTML(a) {
+  const p = personaOf(a.personaId); if (!p) return '';
+  const sum = S.agents.find(x => x.id === a.id) || a, pr = presence(p.id);
+  const shot = lastShotOf(a), ws = hasWorkspace(a);
+  const sec = (t, body, extra = '') => body ? `<div class="bp-sec"><div class="bp-t"><span>${t}</span>${extra}</div>${body}</div>` : '';
+  const screen = shot ? `<button class="bp-screen" data-full><img src="${shot.image}" alt=""></button><div class="bp-cap">המסך של ${esc(p.name)}${a.status === 'running' ? ' · עכשיו' : ''}</div>${ws ? '<button class="bp-link" data-bp-pane>פתח את סביבת העבודה ←</button>' : ''}`
+    : `<div class="bp-empty"><span>🖥️</span>${a.status === 'running' ? 'עובד — המסך יופיע כאן כשיפתח דפדפן' : 'הבוט לא משתמש במחשב כרגע'}</div>${ws ? '<button class="bp-link" data-bp-pane>פתח את סביבת העבודה ←</button>' : ''}`;
+  const kids = (sum.threads || a.threads || []).map(t => S.agents.find(x => x.id === t.id)).filter(Boolean).sort((x, y) => (y.status === 'running') - (x.status === 'running') || y.updatedAt - x.updatedAt).slice(0, 5);
+  const kidRow = k => `<button class="bp-row" data-open="${k.id}"><span class="bp-ic ${k.status === 'running' ? 'live' : k.status === 'error' ? 'err' : 'ok'}">${k.status === 'running' ? '<i class="spin"></i>' : k.status === 'error' ? '!' : '✓'}</span><span class="bp-tx"><b dir="auto">${esc(k.title.replace(/^🧵\s*/, ''))}</b><small>${k.status === 'running' ? esc(actText(k) || 'עובד…') : fmtWhen(k.updatedAt)}</small></span></button>`;
+  const scheds = S.schedules.filter(x => x.personaId === p.id).sort((x, y) => y.enabled - x.enabled);
+  const sRow = x => `<button class="bp-row" data-bp-sched="${x.id}"><span class="bp-ic ${x.enabled ? 'ok' : ''}">${x.enabled ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>' : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/></svg>'}</span><span class="bp-tx"><b dir="auto">${esc(x.name.replace(/^[🔁⏰]\s*/u, ''))}</b><small>${x.enabled ? esc(freqText(x.freq)) : 'מושהה'}</small></span></button>`;
+  const wts = (S.watchers || []).filter(w => w.personaId === p.id && w.status === 'on');
+  const fus = (S.followups || []).filter(f => f.personaId === p.id && f.status === 'wait');
+  const keep = wts.map(w => `<div class="bp-row static"><span class="bp-ic">🔔</span><span class="bp-tx"><b dir="auto">${esc(w.text)}</b><small>שומר · בודק כל ${w.every >= 60 ? (w.every / 60) + ' שעות' : w.every + ' דק׳'}</small></span></div>`).join('')
+    + fus.map(f => `<div class="bp-row static"><span class="bp-ic">⏰</span><span class="bp-tx"><b dir="auto">${esc(f.note)}</b><small>תזכורת · ${esc(fmtWhen(f.due))}</small></span><button class="mini" data-fu-del="${f.id}" title="בטל">✕</button></div>`).join('');
+  const goals = (S.goals || []).filter(g => g.status !== 'done' && (g.personaIds || []).includes(p.id)).map(g => `<div class="bp-row static"><span class="bp-ic">🎯</span><span class="bp-tx"><b dir="auto">${esc(g.text)}</b>${g.due ? `<small>עד ${esc(g.due)}</small>` : ''}</span></div>`).join('');
+  return `<div class="bp-head"><button class="icon-btn" data-binfo title="סגור">✕</button></div>
+  <div class="bp-who">${personaAvatar(p, 76)}<b dir="auto">${esc(p.name)}</b><span class="bp-role" dir="auto">${esc(roleLine(p))}</span><span class="st-label ${pr.state}">${PRESENCE_LABEL[pr.state]}</span>
+    <div class="bp-acts"><button data-profile="${p.id}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg><span>פרופיל</span></button><button data-bp-edit="${p.id}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg><span>עריכה</span></button><button data-bp-newsched="${p.id}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/></svg><span>שגרה</span></button></div></div>
+  ${sec('המסך', screen)}
+  ${sec(kids.some(k => k.status === 'running') ? 'עובד עכשיו על' : 'משימות אחרונות', kids.map(kidRow).join(''))}
+  ${sec('שגרות', scheds.map(sRow).join('') || '<div class="bp-none">אין עדיין שגרות. אפשר לבקש בשיחה: "תעשה את זה כל בוקר ב‑8".</div>', `<button class="bp-add" data-bp-newsched="${p.id}">+ הוסף</button>`)}
+  ${sec('שומרים ותזכורות', keep)}
+  ${sec('יעדים', goals)}`;
+}
+function refreshBotPanel() {
+  const el = $('#bpanel'), a = S.current; if (!el || !a || !S.binfo) return;
+  const html = botPanelHTML(a); if (el._html !== html) { el._html = html; const st = el.scrollTop; el.innerHTML = html; el.scrollTop = st; }
+}
+function toggleBotPanel() {
+  S.binfo = !S.binfo; localStorage.setItem('binfo', S.binfo ? '1' : '0');
+  const el = $('#bpanel'); if (!el) return;
+  if (S.binfo) { el._html = null; refreshBotPanel(); }
+  el.classList.toggle('open', S.binfo); $('#main').classList.toggle('bp-open', S.binfo); document.querySelectorAll('.binfo-btn').forEach(b => b.classList.toggle('on', S.binfo));
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-binfo],[data-bp-pane],[data-bp-sched],[data-bp-newsched],[data-bp-edit]'); if (!t) return;
+  e.stopPropagation();
+  if (t.matches('[data-binfo]')) return toggleBotPanel();
+  if (t.matches('[data-bp-pane]')) return $('#paneBtn')?.click();
+  if (t.matches('[data-bp-sched]')) return openSchedEditor(S.schedules.find(x => x.id === t.dataset.bpSched));
+  if (t.matches('[data-bp-newsched]')) return openSchedEditor(null, { personaId: t.dataset.bpNewsched });
+  if (t.matches('[data-bp-edit]')) return openPersonaEditor(personaOf(t.dataset.bpEdit));
+}, true);
 function updateHeroPlan(a) {
   const el = $('#heroPlan'), main = $('#main'); if (!el || !main) return;
   const pl = runningPlan(a), html = pl ? heroPlanHTML(pl) : '';
@@ -1896,6 +1946,7 @@ function updateHeroPlan(a) {
 }
 addEventListener('click', e => { if (!e.target.closest?.('[data-hp]')) return; S.hpOpen = !$('#heroPlan .hp')?.classList.contains('open'); if ($('#main')?.classList.contains('hero-mini')) S.hpOpen = true; const el = $('#heroPlan'); if (el) el._html = null; updateHeroPlan(S.current); });
 function updateHero() {
+  refreshBotPanel();
   const a = S.current; if (!isChat(a) || S.view !== 'agent') return;
   const face = $('#heroFace'), say = $('#heroSay'); if (!face || !say) { updateHeroPlan(a); return; }
   const sum = S.agents.find(x => x.id === a.id) || a, st = stateOfTask(sum);
@@ -2569,7 +2620,7 @@ async function openCaps(refresh) {
 }
 
 /* ---------------- wiring ---------------- */
-$('#newBtn').addEventListener('click', () => { $('#app').classList.remove('nav'); renderHome(); });
+$('#newBtn').addEventListener('click', () => { $('#app').classList.remove('nav'); if (isSimple() && S.personas.length) openPersonaEditor(null); else renderHome(); });
 $('#schedNav').addEventListener('click', () => { $('#app').classList.remove('nav'); renderSchedules(); });
 $('.side').addEventListener('click', e => {
   const b = e.target.closest('[data-nav]'); if (!b) return;

@@ -1425,3 +1425,63 @@ body.easy .bub,body.easy .md{line-height:1.7}
 [data-simple=on] .msg.user .bubble a{color:inherit;text-decoration:underline}
 .side .list{min-height:0}.side-bottom,.side-search{flex:none}
 .app{height:100%}
+
+/* ═══ v1.40 — clickable buttons in the window drag strip, bot info panel, layout polish ═══ */
+.electron .side-top button,.electron .side-top .icon-btn,.electron .side-search,.electron .side-menu,.electron .side-menu *{-webkit-app-region:no-drag}
+
+/* bot info panel (left side, like a contact card) */
+.bpanel{width:0;flex:none;overflow:hidden;background:var(--panel);border-inline-start:0 solid var(--line);transition:width .28s var(--ease);order:9}
+.bpanel.open{width:320px;border-inline-start-width:1px;overflow-y:auto}
+.bpanel > *{width:320px;box-sizing:border-box}
+.bp-head{display:flex;justify-content:flex-end;padding:10px 10px 0}
+.bp-who{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;padding:0 20px 18px;border-bottom:1px solid var(--line)}
+.bp-who .bav{--s:76px;margin-bottom:6px}
+.bp-who b{font-size:18px;font-weight:650}
+.bp-role{font-size:13px;color:var(--muted);line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.bp-acts{display:flex;gap:8px;margin-top:12px}
+.bp-acts button{display:flex;flex-direction:column;align-items:center;gap:4px;width:74px;padding:9px 0 7px;border-radius:12px;background:rgba(var(--ink-rgb),.06);border:0;color:var(--text);font:inherit;font-size:12px;cursor:pointer}
+.bp-acts button:hover{background:rgba(var(--ink-rgb),.1)}
+.bp-sec{padding:14px 16px 4px}
+.bp-t{display:flex;align-items:center;font-size:12px;font-weight:600;color:var(--dim);margin-bottom:6px}
+.bp-t span{flex:1}
+.bp-add{background:none;border:0;color:var(--muted);font:inherit;font-size:12px;cursor:pointer;padding:2px 6px;border-radius:6px}
+.bp-add:hover{color:var(--text);background:rgba(var(--ink-rgb),.06)}
+.bp-screen{display:block;width:100%;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface2);cursor:zoom-in}
+.bp-screen img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;object-position:top}
+.bp-cap{text-align:center;font-size:12.5px;color:var(--muted);margin-top:7px}
+.bp-empty{display:flex;flex-direction:column;align-items:center;gap:4px;padding:18px 10px;border-radius:12px;background:rgba(var(--ink-rgb),.035);color:var(--muted);font-size:12.5px;text-align:center}
+.bp-empty span{font-size:22px;opacity:.7}
+.bp-link{display:block;margin:8px auto 0;background:none;border:0;color:var(--blue);font:inherit;font-size:12.5px;cursor:pointer}
+.bp-row{display:flex;align-items:center;gap:10px;width:100%;padding:8px 6px;border-radius:10px;background:none;border:0;color:var(--text);font:inherit;text-align:start;cursor:pointer}
+.bp-row:hover{background:rgba(var(--ink-rgb),.05)}
+.bp-row.static{cursor:default}.bp-row.static:hover{background:none}
+.bp-ic{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:14px;background:rgba(var(--ink-rgb),.06);color:var(--muted)}
+.bp-ic.ok{color:var(--green);background:rgba(52,211,153,.12)}
+.bp-ic.live{color:var(--blue);background:rgba(122,167,255,.14)}
+.bp-ic.err{color:var(--red);background:rgba(248,113,113,.14);font-weight:700}
+.bp-tx{flex:1;min-width:0;display:flex;flex-direction:column}
+.bp-tx b{font-weight:500;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bp-tx small{font-size:12px;color:var(--muted)}
+.bp-none{font-size:12.5px;color:var(--dim);padding:2px 4px 6px;line-height:1.5}
+.binfo-btn.on{background:rgba(var(--ink-rgb),.1);color:var(--text)}
+[data-simple=on] .chat-mode .topbar .hd-who{cursor:pointer;border-radius:12px;padding:4px 8px}
+[data-simple=on] .chat-mode .topbar .hd-who:hover{background:rgba(var(--ink-rgb),.05)}
+
+/* polish: a centred reading column, roomier bubbles */
+[data-simple=on] .chat-mode #thread,[data-simple=on] .chat-mode #older,[data-simple=on] .chat-mode #agentExtra{max-width:820px;margin-inline:auto}
+[data-simple=on] .msg{margin-bottom:2px}
+[data-simple=on] .turn-card{box-shadow:0 1px 0 rgba(0,0,0,.18)}
+[data-simple=on] .msg.user .bubble{padding:9px 15px;box-shadow:0 1px 0 rgba(0,0,0,.18)}
+
+/* polish: the chat composer = one slim pill (text + buttons on one line) */
+[data-simple=on] .chat-mode .composer-wrap{max-width:820px;margin-inline:auto;width:calc(100% - 40px)}
+[data-simple=on] .chat-mode .composer{display:flex;flex-wrap:wrap;align-items:flex-end;gap:4px;border-radius:26px;padding:6px 8px 6px 6px}
+[data-simple=on] .chat-mode .composer .att-row{flex-basis:100%}
+[data-simple=on] .chat-mode .composer .att-row:empty{display:none}
+[data-simple=on] .chat-mode .composer textarea{flex:1;min-width:0;padding:9px 10px;min-height:22px;margin:0}
+[data-simple=on] .chat-mode .composer .c-row{flex:none;margin:0;padding:0;gap:4px}
+[data-simple=on] #main{position:relative}
+.bpanel{position:absolute;top:58px;bottom:0;inset-inline-end:0;z-index:7}
+#main.bp-open .agent-body,#main.bp-open .pend-dock{margin-inline-end:320px}
+[data-simple=on] #main.bp-open.chat-mode .composer-wrap{width:auto;max-width:none;margin-inline:20px 340px}
+#main .agent-body,#main .pend-dock{transition:margin .28s var(--ease)}
