@@ -1519,3 +1519,7 @@ body.easy .bub,body.easy .md{line-height:1.7}
 [data-simple=on] #main:has(#chFeed) .composer .c-row{flex:none;margin:0;padding:0;gap:4px}
 [data-simple=on] .c-hint{display:none}
 [data-simple=on] #chFeed{max-width:860px;margin-inline:auto}
+/* suggestions: compact — one line of "why", full on hover */
+[data-simple=on] .sugg .sg-h .t span{overflow:hidden;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical}
+[data-simple=on] .sugg:hover .sg-h .t span{-webkit-line-clamp:4}
+[data-simple=on] .sugg{border-radius:14px;padding:10px 14px}

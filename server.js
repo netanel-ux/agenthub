@@ -723,6 +723,65 @@ If the action is covered by a rule (when in doubt about a sensitive action, say 
 const SUGG_FILE = path.join(DATA, 'suggestions.json');
 let suggestions = readJSON(SUGG_FILE) || [];
 function saveSuggestions() { suggestions = suggestions.filter(x => x.status === 'new' || Date.now() - x.ts < 30 * 864e5).slice(-300); writeJSON(SUGG_FILE, suggestions); broadcast({ type: 'suggestions', suggestions }); }
+// A suggestion stops being useful: its moment passed (meeting started / deadline), it got old, or it was already done.
+const SUGG_TTL = 72 * 3600e3;
+const nowHe = () => new Date().toLocaleDateString('he-IL', { weekday: 'long' }) + ', ' + new Date().toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' });
+function parseUntil(v) {
+  if (v === undefined || v === null || v === '') return null;
+  if (typeof v === 'number' || /^\d+$/.test(String(v))) { const n = Number(v); return n > 1e12 ? n : Date.now() + n * 60000; }
+  const t = new Date(String(v).trim().replace(' ', 'T')).getTime();
+  return Number.isFinite(t) ? t : null;
+}
+function expireSuggestions(now = Date.now()) {
+  let n = 0;
+  for (const x of suggestions) {
+    if (x.status !== 'new') continue;
+    const end = x.until || x.ts + SUGG_TTL;
+    if (now > end) { x.status = 'expired'; x.dropWhy = x.until ? 'הזמן עבר' : 'ישן'; x.doneAt = now; n++; }
+  }
+  if (n) saveSuggestions();
+  return n;
+}
+// After the Slack checklist syncs: a quick model pass drops suggestions the user already did (checked in Slack, answered, meeting over).
+let pruning = false;
+async function pruneSuggestions(trigger = 'sync') {
+  expireSuggestions();
+  const open = suggestions.filter(x => x.status === 'new');
+  if (!open.length || pruning || !claudeFound) return;
+  pruning = true;
+  try {
+    const since = Date.now() - 72 * 3600e3;
+    const done = (stasks.tasks || []).filter(t => t.status === 'done' || t.status === 'stale').map(t => `- [${t.status === 'done' ? 'בוצע' : 'לא רלוונטי'}] ${t.title}${t.autoDone || t.evidence ? ` — ${t.autoDone || t.evidence}` : ''}`).slice(0, 80);
+    const openT = (stasks.tasks || []).filter(t => t.status !== 'done' && t.status !== 'stale').map(t => `- ${t.title}${t.due ? ` (${t.due})` : ''}`).slice(0, 60);
+    const work = [...agents.values()].filter(a => a.updatedAt >= since && !HIDDEN_SRC.includes(a.source) && a.source !== 'scan' && a.status !== 'error').map(a => `- ${a.title}${preview(a) ? ' → ' + preview(a).slice(0, 120) : ''}`).slice(0, 60);
+    const prompt = `עכשיו: ${nowHe()}.
+יש למשתמש הצעות פתוחות על המסך ("דברים שהצוות יכול להוריד ממך"). תמצא אילו כבר לא רלוונטיות:
+- המשימה כבר בוצעה (סומנה בצ'ק ליסט בסלאק, או שבוט כבר עשה אותה),
+- הזמן שלה עבר (פגישה שכבר התחילה/נגמרה, דדליין שעבר, "מחר" שכבר עבר),
+- או שהיא כפולה של משימה אחרת.
+בספק — השאר אותה.
+
+הצעות פתוחות:
+${open.map(x => `- id=${x.id} · נוצרה ${new Date(x.ts).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}${x.until ? ` · רלוונטית עד ${new Date(x.until).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}` : ''} · ${x.title} — ${x.why}`).join('\n')}
+
+הצ'ק ליסט בסלאק — בוצעו / לא רלוונטיות:
+${done.join('\n') || '(אין)'}
+הצ'ק ליסט — עדיין פתוחות:
+${openT.join('\n') || '(אין)'}
+מה הבוטים עשו ב-72 השעות האחרונות:
+${work.join('\n') || '(כלום)'}
+
+ענה רק ב-JSON: [{"id":"...","reason":"משפט קצר בעברית"}] עם ההצעות להסיר (או [] אם אין).`;
+    const { out, err } = await runWithTools(prompt, [], 120000, 'claude-haiku-5-5', 1);
+    if (!/\[/.test(out)) console.error('prune suggestions: no JSON', out.slice(0, 300), err.slice(0, 300));
+    const i = out.indexOf('['), j = out.lastIndexOf(']');
+    let drop = []; try { drop = i >= 0 && j > i ? JSON.parse(out.slice(i, j + 1)) : []; } catch {}
+    let n = 0;
+    for (const d of Array.isArray(drop) ? drop : []) { const x = suggestions.find(y => y.id === String(d?.id) && y.status === 'new'); if (x) { x.status = 'expired'; x.dropWhy = String(d.reason || 'כבר לא רלוונטי').slice(0, 200); x.doneAt = Date.now(); n++; } }
+    if (n) { saveSuggestions(); logActivity({ kind: 'scan', text: `💡 ${n} הצעות הוסרו כי כבר לא רלוונטיות (${trigger === 'sync' ? 'אחרי סנכרון הצ׳ק ליסט' : trigger})` }); }
+  } catch (e) { console.error('prune suggestions', e); }
+  finally { pruning = false; }
+}
 const proactive = () => ({ enabled: true, time: '08:10', days: [0, 1, 2, 3, 4], ...(appSettings.proactive || {}) });
 let scanning = null;
 function runScan(trigger = 'schedule') {
@@ -730,15 +789,26 @@ function runScan(trigger = 'schedule') {
   const chief = personas.find(p => p.handle === 'chief') || personas.find(p => /ראש מטה|chief of staff/i.test(p.name)) || null;
   const recent = suggestions.filter(x => Date.now() - x.ts < 14 * 864e5);
   const team = personas.map(p => `- @${p.handle || p.id} ${p.name}: ${String(p.role || '').split('\n')[0].replace(/^אתה\s+/, '').slice(0, 140)}`).join('\n');
+  expireSuggestions();
+  const openS = suggestions.filter(x => x.status === 'new');
+  const stDone = (stasks.tasks || []).filter(t => t.status === 'done' || t.status === 'stale').map(t => `- ${t.title}`).slice(0, 60);
+  const stOpen = (stasks.tasks || []).filter(t => t.status !== 'done' && t.status !== 'stale').map(t => `- ${t.title}${t.agentId ? ' (בוט כבר מטפל)' : ''}`).slice(0, 60);
   const prompt = `💡 סריקה יזומה — אתה עוזר אישי שמחפש איפה הצוות יכול להוריד מהמשתמש עבודה, עוד לפני שביקש.
+עכשיו: ${nowHe()}.
+
+0. ניקוי: עבור על ההצעות שכבר פתוחות אצל המשתמש (רשימה למטה). כל הצעה שכבר בוצעה (בצ'ק ליסט בסלאק, במייל, ע"י בוט), שהזמן שלה עבר (פגישה שהתחילה, דדליין שעבר) או שכבר לא רלוונטית — הסר עם mcp__agent-hub__suggest_drop (id + סיבה קצרה).
 
 1. אסוף הקשר (קריאה בלבד): מיילים ב‑Gmail מ‑24 השעות האחרונות (בלי פרסומות וניוזלטרים), היומן להיום ולמחר ב‑Google Calendar, אזכורים והודעות ישירות אליו בסלאק מ‑24 השעות האחרונות, ומה הבוטים עשו (mcp__agent-hub__hub_activity). התחשב בפרופיל וביעדים שלו.
 2. מצא עד 6 דברים קונקרטיים ושימושיים שהצוות יכול לעשות עכשיו: תשובה שמחכה, הכנה לפגישה, מעקב שנשכח, בדיקה שכדאי להריץ, צעד שמקדם יעד. העדף דברים עם ערך אמיתי על פני כמות.
-3. לכל הצעה קרא ל‑mcp__agent-hub__suggest עם: title (קצר, בעברית), why (משפט: מה ראית שמוביל לזה), task (הוראה מלאה שעומדת בפני עצמה לבוט שיבצע — כולל כל הפרטים: מי, מה, קישורים, מזהים), agent (handle מהצוות), source (email/calendar/slack/activity/goal).
+3. לכל הצעה קרא ל‑mcp__agent-hub__suggest עם: title (קצר, בעברית), why (משפט: מה ראית שמוביל לזה), task (הוראה מלאה שעומדת בפני עצמה לבוט שיבצע — כולל כל הפרטים: מי, מה, קישורים, מזהים), agent (handle מהצוות), source (email/calendar/slack/activity/goal), until (מתי זה מפסיק להיות רלוונטי, שעה מקומית "YYYY-MM-DDTHH:MM" — להכנה לפגישה: שעת תחילת הפגישה; לדדליין: הדדליין; אחרת השאר ריק).
 4. אל תבצע את המשימות ואל תשלח שום דבר — רק הצעות. אל תחזור על הצעות קודמות.
+5. אל תציע דבר שכבר בוצע (מסומן בצ'ק ליסט, נענה במייל/בסלאק, בוט כבר עשה), שהזמן שלו כבר עבר, או שכבר מופיע בצ'ק ליסט ובוט מטפל בו. פגישה שמתחילה בפחות משעה — לא מציעים הכנה.
 
 הצוות:
 ${team || '(אין בוטים — השאר agent ריק)'}
+${openS.length ? `\nהצעות פתוחות כרגע אצל המשתמש (לניקוי בשלב 0):\n${openS.map(x => `- id=${x.id} · ${new Date(x.ts).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })} · ${x.title}`).join('\n')}` : ''}
+${stDone.length ? `\nהצ'ק ליסט בסלאק — כבר בוצע / לא רלוונטי (אל תציע):\n${stDone.join('\n')}` : ''}
+${stOpen.length ? `\nהצ'ק ליסט בסלאק — פתוח:\n${stOpen.join('\n')}` : ''}
 ${recent.length ? `\nהצעות מהשבועיים האחרונים (אל תחזור עליהן; מה שהמשתמש דחה מלמד מה פחות מעניין אותו):\n${recent.slice(-40).map(x => `- [${x.status === 'dismissed' ? 'נדחתה' + (x.feedback ? ': ' + x.feedback : '') : x.status === 'accepted' ? 'בוצעה' : 'פתוחה'}] ${x.title}`).join('\n')}` : ''}
 
 בסוף כתוב שורה אחת: כמה הצעות הוספת.`;
@@ -832,6 +902,7 @@ priority: 1 = must happen today / someone blocked / money at stake; 2 = this wee
     const closing = tasks.filter(t => autoClose.includes(t.key));
     logActivity({ kind: 'stasks', text: `צ׳ק ליסט מסלאק: ${tasks.filter(t => !['done', 'stale'].includes(t.status)).length} פתוחות מתוך ${tasks.length}${closing.length ? ` · ${closing.length} זוהו כבוצעו` : ''}${trigger === 'manual' ? ' (סנכרון ידני)' : ''}` });
     if (closing.length && !process.env.NO_STASK_WRITE) setTimeout(() => markSlackTask(closing, true, { auto: true }).catch(e => console.error('stasks close', e)), 500);
+    setTimeout(() => pruneSuggestions('sync'), 3000);
   })().catch(e => { stasks.error = e.message; }).finally(() => { stSyncing = null; saveStasks(); });
   return stSyncing;
 }
@@ -2062,7 +2133,7 @@ function updateKeepAwake(now = Date.now()) {
 const CATCH_UP_MS = 6 * 3600e3; // a run missed while the Mac slept/was off still runs if < 6h late
 function tick() {
   const now = Date.now();
-  try { fireFollowups(now); tickWatchers(now); tickDaily(now); } catch (e) { console.error('tick extras', e); }
+  try { fireFollowups(now); tickWatchers(now); tickDaily(now); if (now % 60000 < 15000) expireSuggestions(now); } catch (e) { console.error('tick extras', e); }
   let changed = false;
   for (const s of schedules) {
     if (!s.enabled) continue;
@@ -2337,6 +2408,7 @@ const server = http.createServer(async (req, res) => {
     }
     // ---- proactive suggestions ----
     if (p === '/api/scan' && req.method === 'POST') { const a = runScan('manual'); return send(res, 200, { agent: summary(a) }); }
+    if (p === '/api/suggestions/prune' && req.method === 'POST') { pruneSuggestions('manual'); return send(res, 200, { ok: true }); }
     const sg = p.match(/^\/api\/suggestions\/([a-f0-9]+)$/);
     if (sg && req.method === 'POST') {
       const x = suggestions.find(y => y.id === sg[1]); if (!x) return send(res, 404, { error: 'not found' });
@@ -2665,9 +2737,17 @@ const server = http.createServer(async (req, res) => {
         if (!title || !task) return send(res, 200, { text: 'A suggestion needs a title and a task.' });
         if (suggestions.some(x => x.status === 'new' && x.title === title)) return send(res, 200, { text: 'Already suggested.' });
         const tp = findPersona(b.agent);
-        suggestions.push({ id: crypto.randomBytes(5).toString('hex'), ts: Date.now(), title, why: String(b.why || '').slice(0, 600), task, personaId: tp?.id || null, source: String(b.source || '').slice(0, 20), status: 'new', agentId: a.id, by: a.personaId || null });
+        const until = parseUntil(b.until);
+        if (until && until < Date.now() + 10 * 60000) return send(res, 200, { text: 'Not added: its time has already passed (or is under 10 minutes away). Only suggest things that are still worth doing.' });
+        suggestions.push({ id: crypto.randomBytes(5).toString('hex'), ts: Date.now(), title, why: String(b.why || '').slice(0, 600), task, personaId: tp?.id || null, source: String(b.source || '').slice(0, 20), status: 'new', agentId: a.id, by: a.personaId || null, until: until || null });
         saveSuggestions();
         return send(res, 200, { text: `Suggestion added${tp ? ` for ${tp.name}` : ''}. The user will see it on their home screen.` });
+      }
+      if (op === 'suggest_drop') {
+        const x = suggestions.find(y => y.id === String(b.id || '') && y.status === 'new');
+        if (!x) return send(res, 200, { text: 'No open suggestion with that id.' });
+        x.status = 'expired'; x.dropWhy = String(b.reason || '').slice(0, 200); x.doneAt = Date.now(); saveSuggestions();
+        return send(res, 200, { text: `Removed "${x.title}".` });
       }
       if (op === 'dashboard') {
         const d = normDashboard(b);
@@ -3143,6 +3223,7 @@ ready.then(port => {
   if (!caps && claudeFound) probeCaps();
   if (slackConf().enabled) slack.start();
   resumeInterrupted();
+  expireSuggestions(); setTimeout(() => pruneSuggestions('startup'), 45000);
   if (stConf().enabled && claudeFound && !stasks.syncedAt && !process.env.NO_STASKS) setTimeout(() => syncSlackTasks('first'), 20000);
   tick();
   setInterval(tick, 15000);

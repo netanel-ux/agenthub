@@ -164,7 +164,12 @@ const TOOLS = [
   {
     name: 'suggest',
     description: "Proactively suggest a task to the user (shows as a card on their home screen; they accept it with one click, edit it, or dismiss it). Use for useful things you noticed that someone on the team could take off the user's plate. Does not run anything by itself.",
-    inputSchema: { type: 'object', properties: { title: { type: 'string', description: "Short title in the user's language" }, why: { type: 'string', description: 'One sentence: what you saw that makes this worth doing' }, task: { type: 'string', description: 'Full, self-contained instruction for the agent that will do it' }, agent: { type: 'string', description: 'Handle of the teammate who should do it (from list_agents); empty = general agent' }, source: { type: 'string', description: 'email / calendar / slack / activity / goal / other' } }, required: ['title', 'task'] },
+    inputSchema: { type: 'object', properties: { title: { type: 'string', description: "Short title in the user's language" }, why: { type: 'string', description: 'One sentence: what you saw that makes this worth doing' }, task: { type: 'string', description: 'Full, self-contained instruction for the agent that will do it' }, agent: { type: 'string', description: 'Handle of the teammate who should do it (from list_agents); empty = general agent' }, source: { type: 'string', description: 'email / calendar / slack / activity / goal / other' }, until: { type: 'string', description: 'When this stops being relevant, local time "YYYY-MM-DDTHH:MM" (meeting prep → the meeting start; deadline → the deadline). Leave empty if not time-bound — it then expires after 3 days.' } }, required: ['title', 'task'] },
+  },
+  {
+    name: 'suggest_drop',
+    description: "Remove one of the user's open suggestions that is no longer relevant (already done, its time passed, duplicate).",
+    inputSchema: { type: 'object', properties: { id: { type: 'string' }, reason: { type: 'string', description: 'Short reason in the user\'s language' } }, required: ['id'] },
   },
   {
     name: 'show_dashboard',
@@ -258,6 +263,7 @@ async function call(name, args = {}) {
     case 'ask_teammate': return (await hubWait('ask_teammate', args)).text;
     case 'teach_status': return (await hub('teach', {})).text;
     case 'suggest': return (await hub('suggest', args)).text;
+    case 'suggest_drop': return (await hub('suggest_drop', args)).text;
     case 'goal_update': return (await hub('goal_update', args)).text;
     case 'show_dashboard': return (await hub('dashboard', args)).text;
     case 'hub_activity': return (await hub('activity', { hours: args.hours || 24 })).text;

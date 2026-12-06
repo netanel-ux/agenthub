@@ -871,12 +871,12 @@ function suggCardHTML(x) {
     <div class="acts"><button class="approve" data-sg-go>${p ? `${esc(p.name)} — תטפל בזה` : 'בצע'}</button><button class="ghost" data-sg-edit>${open ? 'סגור עריכה' : 'ערוך'}</button><button class="ghost" data-sg-no>לא רלוונטי</button></div></div>`;
 }
 function suggHTML() {
-  const list = (S.suggestions || []).filter(x => x.status === 'new').sort((a, b) => b.ts - a.ts);
+  const now = Date.now(), list = (S.suggestions || []).filter(x => x.status === 'new' && !(x.until && x.until < now) && now - x.ts < 72 * 3600e3).sort((a, b) => (a.until || 9e15) - (b.until || 9e15) || b.ts - a.ts);
   const scan = S.agents.find(a => a.title === '💡 סריקה יזומה' && a.status === 'running');
   const pa = S.settings.proactive || {};
   if (!list.length && !scan) return ''; // nothing to show → no empty section
   return `<div class="dash-sec"><div class="sec-h"><b>💡 הצעות בשבילך</b><span>${scan ? '<i class="spin"></i> הצוות סורק מיילים, יומן וסלאק…' : list.length ? `${list.length} דברים שהצוות יכול להוריד ממך` : pa.enabled ? `הסריקה הבאה ${pa.time || '08:10'}` : ''}</span><span style="flex:1"></span>${scan ? `<button class="mini" data-open="${scan.id}">צפה</button>` : '<button class="mini" data-scan>סרוק עכשיו</button>'}</div>
-    ${list.map(suggCardHTML).join('') || (scan ? '' : '<div class="hint-line" style="text-align:start;margin:0">אין הצעות פתוחות. כל בוקר הצוות עובר על המיילים, היומן והסלאק ומציע דברים שאפשר לקחת ממך.</div>')}</div>`;
+    ${list.slice(0, S.sgAll ? 99 : 4).map(suggCardHTML).join('')}${list.length > 4 ? `<button class="st-more" data-sg-all>${S.sgAll ? 'הצג פחות' : `עוד ${list.length - 4} הצעות`}</button>` : ''}${list.length ? '' : (scan ? '' : '<div class="hint-line" style="text-align:start;margin:0">אין הצעות פתוחות. כל בוקר הצוות עובר על המיילים, היומן והסלאק ומציע דברים שאפשר לקחת ממך.</div>')}</div>`;
 }
 /* ---- Slack tasks: Claude's daily checklist, with a brain ---- */
 const ST_KIND = { reply: '💬 מחכים לתשובה שלך', decide: '⚖️ החלטה שלך', meet: '📅 פגישה', watch: '👀 מעקב', waiting: '⏳ מחכה לאחרים' };
@@ -1928,6 +1928,7 @@ function toggleBotPanel() {
   if (S.binfo) { el._html = null; refreshBotPanel(); }
   el.classList.toggle('open', S.binfo); $('#main').classList.toggle('bp-open', S.binfo); document.querySelectorAll('.binfo-btn').forEach(b => b.classList.toggle('on', S.binfo));
 }
+document.addEventListener('click', e => { if (e.target.closest('[data-sg-all]')) { S.sgAll = !S.sgAll; renderDash(); } });
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-binfo],[data-bp-pane],[data-bp-sched],[data-bp-newsched],[data-bp-edit]'); if (!t) return;
   e.stopPropagation();
