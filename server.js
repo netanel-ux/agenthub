@@ -751,7 +751,7 @@ ${recent.length ? `\nהצעות מהשבועיים האחרונים (אל תחז
 // Read from the canvas tab in the user's DM with Claude; bots can take tasks; checking a task off writes back to the canvas.
 const STASKS_FILE = path.join(DATA, 'slack_tasks.json');
 let stasks = readJSON(STASKS_FILE) || { tasks: [] };
-const stConf = () => ({ enabled: !!stasks.canvasId, notify: true, times: ['07:25', '12:30', '16:50'], days: [0, 1, 2, 3, 4], ...(appSettings.slackTasks || {}) });
+const stConf = () => ({ enabled: !!stasks.canvasId, notify: true, report: true, times: ['07:25', '12:30', '16:50'], days: [0, 1, 2, 3, 4], ...(appSettings.slackTasks || {}) });
 let stSyncing = null;
 const stasksPublic = () => ({ ...stasks, syncing: !!stSyncing, conf: stConf() });
 function saveStasks() { writeJSON(STASKS_FILE, stasks); broadcast({ type: 'stasks', stasks: stasksPublic() }); }
@@ -844,6 +844,25 @@ function runSlackTask(t, o = {}) {
   saveStasks(); saveNow(a);
   logActivity({ kind: 'stasks', agentId: a.id, personaId: pid, text: 'בוט לקח משימה מסלאק: ' + t.title });
   return a;
+}
+// Tell Claude (the Slack app) what a bot did on one of its checklist tasks — a message in the user's DM with Claude,
+// so Claude updates the checklist itself and takes it into account in the next brief.
+async function reportToClaude(t, a, msg) {
+  if (!stConf().report || !stasks.dmId || (process.env.NO_STASK_WRITE && !process.env.STASK_DRYRUN)) return;
+  const p = personaById(a.personaId);
+  const res = (finalText(msg) || '').replace(/[*_`#>|]/g, '').replace(/\n{2,}/g, '\n').trim().slice(0, 700);
+  if (!res) return;
+  const text = `🤖 עדכון מ‑Agent Hub על משימה מהצ׳ק ליסט: *${t.title}*\n${p ? p.name : 'בוט'} ${a.status === 'idle' ? 'טיפל בזה' : 'ניסה ונתקע'}:\n${res}${t.link ? `\n(המשימה: ${t.link})` : ''}\n\nClaude — אם זה סוגר את המשימה, סמן אותה בצ׳ק ליסט; אם נשאר משהו, עדכן אותה בהתאם ותביא את זה בחשבון בבריף הבא.`;
+  if (process.env.STASK_DRYRUN) { fs.writeFileSync(path.join(DATA, 'report-dryrun.txt'), text); t.reportState = 'sent'; t.reportedAt = Date.now(); saveStasks(); return; }
+  t.reportState = 'sending'; saveStasks();
+  const { out } = await runWithTools(`Send ONE Slack message with mcp__claude_ai_Slack__slack_send_message to channel_id ${stasks.dmId} (the user's DM with the Claude app). The message text must be EXACTLY the text between the markers — do not change, shorten or translate it. Do nothing else.
+<<<TEXT
+${text}
+TEXT>>>
+Reply with one word: SENT, or FAILED: <reason>.`, [SL('send_message')], 120000, 'claude-haiku-5-5', 6);
+  const ok = /\bSENT\b/.test(out);
+  t.reportState = ok ? 'sent' : 'failed'; t.reportedAt = ok ? Date.now() : t.reportedAt; saveStasks();
+  logActivity({ kind: 'stasks', agentId: a.id, personaId: a.personaId, text: ok ? `📨 דווח ל‑Claude בסלאק: ${t.title}` : `לא הצלחתי לדווח ל‑Claude: ${t.title}` });
 }
 async function markSlackTask(list, done, o = {}) {
   list = (Array.isArray(list) ? list : [list]).filter(Boolean);
@@ -1533,7 +1552,7 @@ function runTurn(a, prompt, opts = {}) {
     slack.onTurnDone(a, msg);
     a.paused = false; a.act = null;
     if (teach.has(a.id)) { teach.delete(a.id); a.teach = false; }
-    if (a.slackTaskKey) { const t = stasks.tasks?.find(x => x.key === a.slackTaskKey); if (t && t.agentId === a.id && t.status === 'working') { t.status = a.status === 'idle' ? 'ready' : a.status === 'stopped' ? 'open' : 'failed'; t.result = finalText(msg).replace(/\s+/g, ' ').slice(0, 280); saveStasks(); if (a.status === 'idle' && Date.now() - (stasks.lastTry || 0) > 20 * 60e3) setTimeout(() => { if (!stSyncing && Date.now() - (stasks.lastTry || 0) > 20 * 60e3) syncSlackTasks('after-bot'); }, 90e3); } }
+    if (a.slackTaskKey) { const t = stasks.tasks?.find(x => x.key === a.slackTaskKey); if (t && t.agentId === a.id && t.status === 'working') { t.status = a.status === 'idle' ? 'ready' : a.status === 'stopped' ? 'open' : 'failed'; t.result = finalText(msg).replace(/\s+/g, ' ').slice(0, 280); saveStasks(); if (['idle', 'error'].includes(a.status) && !a.interrupted) reportToClaude(t, a, msg).catch(e => console.error('report', e)); if (a.status === 'idle' && Date.now() - (stasks.lastTry || 0) > 20 * 60e3) setTimeout(() => { if (!stSyncing && Date.now() - (stasks.lastTry || 0) > 20 * 60e3) syncSlackTasks('after-bot'); }, 90e3); } }
     if (a.scan) { const n = suggestions.filter(x => x.agentId === a.id).length; if (n) try { host()?.notify?.(`💡 ${n} הצעות חדשות מהצוות`, suggestions.filter(x => x.agentId === a.id).map(x => x.title).join(' · ').slice(0, 140)); } catch {} }
     for (const p of [...pending.values()]) if (p.agentId === a.id && p.kind !== 'role') resolvePending(p.id, { decision: 'deny', message: 'agent finished' });
     const ws = turnWaiters.get(a.id); turnWaiters.delete(a.id);
@@ -2372,7 +2391,7 @@ const server = http.createServer(async (req, res) => {
       if (b.maxParallel === 'auto') { appSettings.parallelMode = 'auto'; saveSettings(); nextSlot(); }
       else if ([1, 2, 3, 4, 5, 6, 8].includes(Number(b.maxParallel))) { appSettings.maxParallel = Number(b.maxParallel); appSettings.parallelMode = 'fixed'; saveSettings(); nextSlot(); }
       if (typeof b.askFirst === 'string') { appSettings.askFirst = b.askFirst.trim().slice(0, 4000); saveSettings(); }
-      if (b.slackTasks && typeof b.slackTasks === 'object') { const c = stConf(); appSettings.slackTasks = { ...(appSettings.slackTasks || {}), enabled: typeof b.slackTasks.enabled === 'boolean' ? b.slackTasks.enabled : c.enabled, notify: typeof b.slackTasks.notify === 'boolean' ? b.slackTasks.notify : c.notify }; saveSettings(); broadcast({ type: 'stasks', stasks: stasksPublic() }); }
+      if (b.slackTasks && typeof b.slackTasks === 'object') { const c = stConf(); appSettings.slackTasks = { ...(appSettings.slackTasks || {}), enabled: typeof b.slackTasks.enabled === 'boolean' ? b.slackTasks.enabled : c.enabled, notify: typeof b.slackTasks.notify === 'boolean' ? b.slackTasks.notify : c.notify, report: typeof b.slackTasks.report === 'boolean' ? b.slackTasks.report : c.report }; saveSettings(); broadcast({ type: 'stasks', stasks: stasksPublic() }); }
       if (b.proactive && typeof b.proactive === 'object') { const c = proactive(); appSettings.proactive = { enabled: typeof b.proactive.enabled === 'boolean' ? b.proactive.enabled : c.enabled, time: /^\d{2}:\d{2}$/.test(b.proactive.time) ? b.proactive.time : c.time, days: Array.isArray(b.proactive.days) ? b.proactive.days.map(Number).filter(n => n >= 0 && n <= 6) : c.days }; saveSettings(); }
       if (b.approvalCats && typeof b.approvalCats === 'object') { appSettings.approvalCats = Object.fromEntries(Object.keys(APPROVAL_DEFAULTS).map(k => [k, typeof b.approvalCats[k] === 'boolean' ? b.approvalCats[k] : approvalCats()[k]])); saveSettings(); }
       if (b.slack && typeof b.slack === 'object') {
