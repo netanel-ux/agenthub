@@ -342,10 +342,14 @@ const finalText = m => {
 // Dashboards as short text lines (for Slack/email/group hand-offs).
 const dashText = m => (m.dashboards || []).map(d => [`📊 ${d.title}`, ...d.kpis.map(k => `• ${k.label}: ${k.value}${k.delta ? ` (${k.delta}${k.vs ? ' ' + k.vs : ''})` : ''}`), d.takeaway ? d.takeaway : ''].filter(Boolean).join('\n')).join('\n\n');
 const answerWithData = m => [finalText(m), dashText(m)].filter(Boolean).join('\n\n');
+// list previews read like a text message: no markdown symbols, links → their text
+function plainText(t = '') {
+  return String(t).replace(/```[\s\S]*?```/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, '').replace(/(\*\*|__|\*|~~|`)/g, '').replace(/\|/g, ' ').replace(/\s+/g, ' ').trim();
+}
 function preview(a) {
   for (let i = a.messages.length - 1; i >= 0; i--) {
     const m = a.messages[i];
-    if (m.role === 'assistant') { const t = finalText(m).replace(/\s+/g, ' '); if (t) return t.slice(0, 140); }
+    if (m.role === 'assistant') { const t = plainText(finalText(m)); if (t) return t.slice(0, 140); }
   }
   return '';
 }

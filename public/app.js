@@ -540,6 +540,7 @@ function placeSideMenu(on) {
 function toggleSideMenu(e, force) { e?.stopPropagation?.(); const side = $('.side'); if (!side) return; side.classList.toggle('menu-open', force ?? !side.classList.contains('menu-open')); }
 document.addEventListener('click', e => { const side = $('.side'); if (!side?.classList.contains('menu-open')) return; if (e.target.closest('#sideMenu [data-nav], #sideMenu button') || !e.target.closest('#sideMenu, #menuBtn')) side.classList.remove('menu-open'); }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape') $('.side')?.classList.remove('menu-open'); });
+const plainPrev = (t = '') => String(t).replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/(^|\s)(#{1,6}|>)\s+/g, '$1').replace(/(\*\*|__|~~|`)/g, '').replace(/\s+/g, ' ').trim();
 const SEEN_KEY = 'seenChats';
 function seenMap() { try { const raw = localStorage.getItem(SEEN_KEY); if (!raw) { const m = { _init: Date.now() }; localStorage.setItem(SEEN_KEY, JSON.stringify(m)); return m; } return JSON.parse(raw); } catch { return {}; } }
 function markSeen(key) { try { const m = seenMap(); m[key] = Date.now(); localStorage.setItem(SEEN_KEY, JSON.stringify(m)); } catch {} }
@@ -550,7 +551,7 @@ function chatListHTML() {
     const tasks = S.agents.filter(a => a.personaId === p.id && !a.channelId && !['watch', 'measure'].includes(a.source));
     const last = chatConvs(p.id)[0], t = Math.max(0, ...tasks.map(a => a.updatedAt || 0));
     const run = tasks.find(a => a.status === 'running'), waits = S.pending.filter(x => tasks.some(a => a.id === x.agentId)).length;
-    const line = waits ? `<span class="cl-l warn">✋ מחכה לתשובה שלך</span>` : run ? `<span class="cl-l live">${esc(actText(run) || 'עובד…')}</span>` : `<span class="cl-l" dir="auto">${esc(last?.preview || roleLine(p))}</span>`;
+    const line = waits ? `<span class="cl-l warn">✋ מחכה לתשובה שלך</span>` : run ? `<span class="cl-l live">${esc(actText(run) || 'עובד…')}</span>` : `<span class="cl-l" dir="auto">${esc(plainPrev(last?.preview) || roleLine(p))}</span>`;
     const unread = !waits && !run && last && last.status !== 'running' && (last.updatedAt || 0) > (seen['p:' + p.id] || seen._init || 0) && last.turns > 0 && !(S.view === 'agent' && S.current?.personaId === p.id);
     const active = S.view === 'persona' && S.personaView === p.id || (S.view === 'agent' && S.current?.personaId === p.id && !S.current?.channelId);
     rows.push({ t, html: `<div class="item bot cl ${active ? 'active' : ''}" data-pid="${p.id}" role="button" tabindex="0">${personaAvatar(p, 44)}<span class="cl-b"><span class="cl-top"><span class="nm" dir="auto">${esc(p.name)}</span><span class="cl-t ${unread || waits ? 'hot' : ''}">${esc(fmtListTime(t))}</span></span><span class="cl-bot">${line}${waits ? `<span class="cl-n warn">${waits}</span>` : unread ? '<span class="cl-n"></span>' : ''}</span></span></div>` });
@@ -946,7 +947,7 @@ function renderDash() { const d = $('#dash'); if (d && S.view === 'home') { cons
 function renderHome() {
   S.view = 'home'; S.current = null; S.personaView = null;
   if (S.draft.persona !== 'auto' && S.draft.persona !== 'none' && !personaOf(S.draft.persona)) S.draft.persona = 'auto';
-  $('#main').innerHTML = `<div class="topbar"><button class="icon-btn menu-toggle" id="menuT">${ICON.menu}</button></div>
+  $('#main').innerHTML = `<div class="topbar home-top"><button class="icon-btn menu-toggle" id="menuT">${ICON.menu}</button></div>
   <div class="home dash">
     ${S.claudeFound === false ? '<div class="warn">לא נמצא Claude Code במחשב. התקן אותו מ‑claude.com/claude-code, הרץ <code>claude</code> בטרמינל כדי להתחבר עם החשבון שלך, ואז פתח מחדש את Agent Hub.</div>' : ''}
     <h1 class="home-hi">${greeting()} 👋</h1><div class="home-sub">${S.pending.length ? `יש ${S.pending.length === 1 ? 'דבר אחד' : S.pending.length + ' דברים'} שמחכים לך — למטה` : S.personas.length ? 'מה תרצה שהבוטים יעשו היום?' : 'כתוב מה אתה צריך, או הקם קודם את הצוות שלך'}</div>
@@ -1070,7 +1071,7 @@ function renderChannel(id) {
       <button class="chip" data-chreset title="הבוטים מתחילים שיחה נקייה — עם סיכום של מה שהיה, כך שלא שוכחים כלום">↺ שיחה חדשה</button><button class="chip" data-chedit>עריכה</button></div>
     <div class="scroll" id="chScroll"><div class="feed-ch" id="chFeed">${channelFeedHTML(ch)}</div></div>
     <div class="composer-wrap"><div class="mention-pop" id="mpop"></div><form class="composer" id="chForm"><div class="att-row" id="chAtt"></div><textarea id="chInput" rows="1" dir="auto" placeholder="משימה לקבוצה #${esc(ch.name)} — @ כדי לפנות לבוט מסוים, ‎@כולם לכולם"></textarea>
-      <div class="c-row"><span class="st-label">${personaOf(ch.lead) ? `בלי @ — ${esc(personaOf(ch.lead).name)} (המוביל) יקח את זה` : 'בלי @ — הבוט המתאים בקבוצה יקח את זה'} · ${members.map(p => '@' + (p.handle || p.name)).join(' ')}</span><button type="button" class="icon-pick" id="attachBtn" title="צירוף קבצים">📎</button><input type="file" id="fileIn" multiple hidden><button class="send" id="chSend" type="submit" disabled>${ICON.send}</button></div></form></div>`;
+      <div class="c-row"><span class="st-label c-hint">${personaOf(ch.lead) ? `בלי @ — ${esc(personaOf(ch.lead).name)} (המוביל) יקח את זה` : 'בלי @ — הבוט המתאים בקבוצה יקח את זה'} · ${members.map(p => '@' + (p.handle || p.name)).join(' ')}</span><button type="button" class="icon-pick" id="attachBtn" title="צירוף קבצים">📎</button><input type="file" id="fileIn" multiple hidden><button class="send" id="chSend" type="submit" disabled>${ICON.send}</button></div></form></div>`;
   wireTop(); renderList();
   const sc = $('#chScroll'); sc.scrollTop = sc.scrollHeight;
   const ta = $('#chInput'), send = $('#chSend'), pop = $('#mpop'), ck = 'c:' + id;
