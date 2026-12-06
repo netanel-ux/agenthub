@@ -22,7 +22,7 @@ function actText(a) {
   if (pend) return pend.kind === 'question' ? 'שואל: ' + pend.question : pend.kind === 'role' ? '✏️ מחכה שתאשר שינוי תפקיד' : pend.kind === 'proposal' ? '🧭 מציע בוט חדש — מחכה לך' : pend.kind === 'routine' ? '⏰ מציע שגרה — מחכה לך' : 'ממתין לאישור: ' + actionLabel(pend.tool_name);
   const x = a.act;
   if (!x) return a.status === 'running' ? 'מתחיל…' : '';
-  if (x.kind === 'queued') return `ממתין לתור (${x.pos}) — שומר על הזיכרון של המחשב`;
+  if (x.kind === 'queued') return x.why === 'soon' ? 'מתחיל עוד רגע…' : x.why === 'mem' ? `ממתין (${x.pos}) — הזיכרון של המחשב לחוץ, יתחיל כשיתפנה` : x.why === 'cpu' ? `ממתין (${x.pos}) — המעבד עמוס, יתחיל עוד רגע` : `ממתין לתור (${x.pos}) — ${S.settings.parallelAuto ? 'המחשב בתפוסה מלאה' : `עד ${S.settings.maxParallel || 3} במקביל (הגדרות)`}`;
   if (x.kind === 'thinking') return 'חושב…';
   if (x.kind === 'writing') return 'כותב תשובה…';
   if (x.kind === 'consult') return `🤔 מתייעץ עם ${(x.names || []).join(', ')}…`;
@@ -1139,7 +1139,7 @@ function renderSettingsPage(focus) {
       <button class="set-card" data-set="skills"><b>💡 מיומנויות</b><span>${(c.skills || []).length} מיומנויות · כולל מה שלימדת את הסוכנים</span></button>
       <button class="set-card" data-set="slack"><b>💬 סלאק</b><span>${st === 'connected' ? 'מחובר — אפשר להפעיל סוכנים מסלאק' : 'לא מחובר — הפעלת סוכנים מסלאק'}</span></button>
       <button class="set-card" data-set="awake"><b>☕ להשאיר את המק ער</b><span>${{ off: 'כבוי — המק עלול להירדם ולפספס שגרות', routines: 'לקראת שגרות ובזמן האזנה לאירועים (בחשמל)', always: 'תמיד, כל עוד האפליקציה פתוחה' }[S.settings.keepAwake || 'routines']}</span></button>
-      <button class="set-card" data-set="parallel"><b>🧠 עומס על המחשב</b><span>עד ${S.settings.maxParallel || 3} בוטים עובדים במקביל, השאר ממתינים בתור${S.settings.memPressure >= 2 ? ' · ⚠️ הזיכרון לחוץ עכשיו — רצים פחות' : ' · יורד אוטומטית כשהזיכרון לחוץ'}</span></button>
+      <button class="set-card" data-set="parallel"><b>🧠 עבודה במקביל</b><span>${S.settings.parallelAuto !== false ? `אוטומטי — כמה שהמחשב מחזיק (עד ${S.settings.parallelCeil || 6} בוטים, עכשיו ${S.settings.parallelNow || ''}). כשהזיכרון או המעבד עמוסים, חדשים מחכים רגע` : `קבוע — עד ${S.settings.maxParallel || 3} בוטים במקביל, השאר בתור`}${S.settings.memPressure >= 2 ? ' · ⚠️ הזיכרון לחוץ עכשיו' : ''}</span></button>
       <button class="set-card" data-set="resume"><b>↻ המשך אוטומטי</b><span>${S.settings.autoResume !== false ? 'פעיל — משימה שנקטעה (סגירה, עדכון, קריסה) ממשיכה לבד בהפעלה הבאה' : 'כבוי — משימה שנקטעה נשארת עצורה'}</span></button>
       ${S.settings.isApp ? `<button class="set-card" data-set="login"><b>⏻ הפעלה עם המחשב</b><span>${S.settings.launchAtLogin ? 'פעיל' : 'כבוי'} — כדי שהשגרות ירוצו גם אחרי הפעלה מחדש</span></button>` : ''}
     </div></details>
@@ -1159,7 +1159,7 @@ function renderSettingsPage(focus) {
     if (k === 'slack') { $('#slackModal').classList.add('open'); renderSlack(); }
     if (k === 'login') $('#loginBtn').click();
     if (k === 'awake') { const order = ['routines', 'always', 'off'], cur = S.settings.keepAwake || 'routines', next = order[(order.indexOf(cur) + 1) % 3]; try { const r = await api('/api/settings', { method: 'POST', body: { keepAwake: next } }); S.settings = r.settings; renderSettingsPage(); } catch (er) { toast(er.message); } }
-    if (k === 'parallel') { const order = [1, 2, 3, 5], cur = S.settings.maxParallel || 3, next = order[(order.indexOf(cur) + 1) % order.length] || 3; try { const r = await api('/api/settings', { method: 'POST', body: { maxParallel: next } }); S.settings = r.settings; renderSettingsPage(); toast(`עד ${next} בוטים במקביל`); } catch (er) { toast(er.message); } }
+    if (k === 'parallel') { const order = ['auto', 2, 3, 5], cur = S.settings.parallelAuto !== false ? 'auto' : S.settings.maxParallel || 3, next = order[(order.indexOf(cur) + 1) % order.length] || 'auto'; try { const r = await api('/api/settings', { method: 'POST', body: { maxParallel: next } }); S.settings = r.settings; renderSettingsPage(); toast(next === 'auto' ? 'אוטומטי — כמה שהמחשב מחזיק' : `קבוע: עד ${next} בוטים במקביל`); } catch (er) { toast(er.message); } }
     if (k === 'proactive') { const cur = S.settings.proactive || {}; let time = cur.time; if (!cur.enabled) { time = prompt('באיזו שעה לסרוק כל בוקר? (HH:MM)', cur.time || '08:10'); if (time === null) return; } try { const r = await api('/api/settings', { method: 'POST', body: { proactive: { enabled: !cur.enabled, time: (time || '').trim() } } }); S.settings = r.settings; renderSettingsPage(); } catch (er) { toast(er.message); } }
     if (k === 'stasks') { const c = S.stasks?.conf || {}; const opt = c.enabled === false ? { enabled: true, notify: true } : c.notify !== false ? { notify: false } : { enabled: false }; try { const r = await api('/api/settings', { method: 'POST', body: { slackTasks: opt } }); S.settings = r.settings; S.stasks = { ...S.stasks, conf: { ...c, ...opt } }; renderSettingsPage(); toast(opt.enabled === false ? 'משימות מסלאק כבויות' : opt.notify === false ? 'המשימות מופיעות בבית, בלי הודעה לסלאק' : 'פעיל + הודעה לסלאק כשבוט מסיים'); } catch (er) { toast(er.message); } }
     if (k === 'learning') { try { const r = await api('/api/settings', { method: 'POST', body: { learning: S.settings.learning === false } }); S.settings = r.settings; renderSettingsPage(); } catch (er) { toast(er.message); } }
@@ -1980,7 +1980,7 @@ function agentExtraHTML(a) {
   const teachBar = a.teach && a.status === 'running' ? `<div class="teach-bar"><h4>🎓 מצב לימוד — ${esc(personaOf(a.personaId)?.name || 'הבוט')} צופה בך</h4>
       <p>עבור לכרום ובצע את התהליך בטאב שהבוט פתח (בקבוצת הטאבים שלו), צעד אחר צעד. אפשר לכתוב כאן הערות תוך כדי ("עכשיו אני מסנן לפי השבוע האחרון"). כשתסיים — לחץ "סיימתי".${a.teachNotes ? ` · ${a.teachNotes} הערות נשלחו` : ''}</p>
       <div class="acts" style="display:flex;gap:8px;flex-wrap:wrap"><input class="inp" id="teachNote" dir="auto" placeholder="הערה לבוט…" style="flex:1;min-width:200px"><button class="ghost" data-teachnote>שלח הערה</button><button class="ghost" data-focuschrome>🌐 עבור לכרום</button><button class="approve" data-teachdone ${a.teachDone ? 'disabled' : ''}>${a.teachDone ? 'מסכם…' : 'סיימתי ✓'}</button></div></div>` : '';
-  const queued = (a.queue || []).map(q => `<div class="msg user" style="opacity:.55"><div><div class="bubble" dir="auto">${esc(q.prompt.length > 600 ? q.prompt.slice(0, 600) + '…' : q.prompt)}</div><div class="meta">⏳ בתור — יישלח כשהבוט יסיים את מה שהוא עושה</div></div></div>`).join('');
+  const queued = (a.queue || []).map((q, i) => `<div class="msg user"><div><div class="bubble" dir="auto" style="opacity:.55">${esc(q.prompt.length > 600 ? q.prompt.slice(0, 600) + '…' : q.prompt)}</div><div class="meta">⏳ בתור — יישלח כשהבוט יסיים את מה שהוא עושה${a.status === 'running' ? ` · <button class="linkbtn" data-par-q="${i}" title="פותח שיחה נפרדת עם אותו בוט ומתחיל עכשיו, בלי לחכות">⚡ לא קשור? תתחיל עכשיו במקביל</button>` : ''}</div></div></div>`).join('');
   return teachBar + tk + pend + queued;
 }
 function renderAgentExtra() { const el = $('#agentExtra'); if (el && S.current) { if (typingInPending('#agentExtra')) return; const was = nearBottom(); el.innerHTML = agentExtraHTML(S.current); stick(was); } }
@@ -2086,7 +2086,7 @@ document.addEventListener('click', e => { const c = e.target.closest('[data-copy
 $('#main').addEventListener('click', async e => {
   const shot = e.target.closest('.shot-link');
   if (shot) { e.preventDefault(); $('#lightbox img').src = shot.src; $('#lightbox').classList.add('open'); return; }
-  const t = e.target.closest('[data-fb],[data-reflect],[data-tpl],[data-toggle],[data-run],[data-edit],[data-open],[data-copy],[data-redeliver],[data-gop],[data-addp],[data-takeover],[data-resume],[data-full],[data-skill],[data-file],[data-panetab],[data-panefile],[data-panefull],[data-paneclose],[data-artopen],[data-artinline],[data-artsave],[data-addch],[data-chedit],[data-gochan],[data-teach],[data-focuschrome],[data-teachnote],[data-teachdone],[data-hist],[data-routine],[data-pause],[data-chreset],[data-actf],[data-scan],[data-sg-go],[data-sg-edit],[data-sg-no],[data-goal-done],[data-goal-del],[data-mem-tab],[data-mem-save],[data-st-sync],[data-st-run],[data-st-edit],[data-st-done],[data-st-all],[data-expand],[data-older],[data-profile]');
+  const t = e.target.closest('[data-fb],[data-reflect],[data-tpl],[data-toggle],[data-run],[data-edit],[data-open],[data-copy],[data-redeliver],[data-gop],[data-addp],[data-takeover],[data-resume],[data-full],[data-skill],[data-file],[data-panetab],[data-panefile],[data-panefull],[data-paneclose],[data-artopen],[data-artinline],[data-artsave],[data-addch],[data-chedit],[data-gochan],[data-teach],[data-focuschrome],[data-teachnote],[data-teachdone],[data-hist],[data-routine],[data-pause],[data-chreset],[data-actf],[data-scan],[data-sg-go],[data-sg-edit],[data-sg-no],[data-goal-done],[data-goal-del],[data-mem-tab],[data-mem-save],[data-st-sync],[data-st-run],[data-st-edit],[data-st-done],[data-st-all],[data-par-q],[data-expand],[data-older],[data-profile]');
   if (!t) return;
   if (t.matches('[data-addp]')) return openPersonaEditor(null);
   if (t.matches('[data-addch]')) return openChannelEditor(null);
@@ -2111,6 +2111,7 @@ $('#main').addEventListener('click', async e => {
     return;
   }
   if (t.matches('[data-st-all]')) { S.stAll = !S.stAll; return renderDash(); }
+  if (t.matches('[data-par-q]')) { t.disabled = true; try { const r = await api('/api/agents/' + S.current.id + '/parallel', { method: 'POST', body: { qi: Number(t.dataset.parQ) } }); upsertSummary(r.agent); toast('⚡ רץ במקביל בשיחה נפרדת'); openAgent(r.agent.id); } catch (er) { toast(er.message); t.disabled = false; } return; }
   if (t.matches('[data-st-sync]')) { t.disabled = true; try { await api('/api/stasks/sync', { method: 'POST' }); S.stasks = { ...S.stasks, syncing: true }; renderDash(); } catch (er) { toast(er.message); } return; }
   if (t.matches('[data-st-run],[data-st-edit],[data-st-done]')) {
     const row = t.closest('[data-st]'), id = row.dataset.st, task = (S.stasks.tasks || []).find(x => x.id === id); if (!task) return;

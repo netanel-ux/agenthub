@@ -1284,3 +1284,4 @@ body.easy .bub,body.easy .md{line-height:1.7}
 .st-badge.due.hot{background:rgba(240,163,91,.16);color:#f0a35b}
 :root[data-theme=light] .st-badge.due.hot,:root[data-theme=light] .stasks .st-sec.hot{color:#b4600f}
 .st-why,.st-next{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.linkbtn{background:none;border:0;padding:0;color:var(--acc);font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px}

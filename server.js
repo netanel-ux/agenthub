@@ -103,19 +103,52 @@ try { const nb = execFileSync('/bin/sh', ['-c', 'command -v node'], { env: child
 // ---------- memory guard: how many bots may run at once ----------
 // macOS memory pressure: 1 normal, 2 warning, 4 critical. Under pressure fewer bots run in parallel; the rest wait their turn.
 let memPressure = 1;
-const readPressure = () => execFile('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_vm_pressure_level'], (e, out) => { const v = Number(String(out || '').trim()) || 1; if (v !== memPressure) { memPressure = v; broadcast({ type: 'mem', pressure: v }); nextSlot(); } });
+// The kernel's pressure level is sticky (it sits at "warning" for hours on a Mac with lots of swap even when 40% is free),
+// so we use the real free-memory percentage (what Activity Monitor's pressure graph is built on).
+let memFreePct = 50;
+const readPressure = () => execFile('/usr/bin/memory_pressure', ['-Q'], (e, out) => {
+  const m = String(out || '').match(/free percentage:\s*(\d+)/); if (!m) return;
+  memFreePct = Number(m[1]); const v = memFreePct < 10 ? 4 : memFreePct < 18 ? 2 : 1;
+  if (v !== memPressure) { memPressure = v; broadcast({ type: 'mem', pressure: v }); }
+  if (slotWait.length) nextSlot();
+});
 readPressure(); setInterval(readPressure, 10000).unref?.();
-const maxParallel = () => { const base = Math.max(1, Math.min(8, Number(appSettings.maxParallel) || 3)); return memPressure >= 4 ? 1 : memPressure >= 2 ? Math.min(base, 2) : base; };
+// "auto" (default): as many as the Mac can take — a ceiling from total RAM, then live signals (memory pressure, CPU load) decide
+// whether one more may start right now. A fixed number is still available in settings.
+const parallelAuto = () => !appSettings.maxParallel || appSettings.parallelMode !== 'fixed';
+const RAM_CEIL = Math.max(2, Math.min(10, Math.round(os.totalmem() / 2.2e9)));
+// real CPU idle share over the last ~10s (macOS load average counts waiting I/O and runs high even with idle cores)
+let cpuIdle = 1, cpuPrev = null;
+const cpuSample = () => { const t = os.cpus().reduce((o, c) => { const v = c.times; o.idle += v.idle; o.all += v.user + v.nice + v.sys + v.irq + v.idle; return o; }, { idle: 0, all: 0 }); if (cpuPrev && t.all > cpuPrev.all) cpuIdle = (t.idle - cpuPrev.idle) / (t.all - cpuPrev.all); cpuPrev = t; };
+cpuSample(); setInterval(cpuSample, 5000).unref?.();
+const cpuBusy = () => cpuIdle < 0.08;
+const BOT_MEM = 450e6; // a claude process + its MCP servers, roughly
+const recentStarts = []; // bots started in the last ~20s haven't shown up in the free-memory number yet
+const maxParallel = () => {
+  if (!parallelAuto()) { const base = Math.max(1, Math.min(8, Number(appSettings.maxParallel) || 3)); return memPressure >= 4 ? 1 : memPressure >= 2 ? Math.min(base, 2) : base; }
+  if (memPressure >= 4) return 1;
+  const fresh = recentStarts.filter(t => Date.now() - t < 20000).length;
+  const room = Math.floor(((memFreePct - 12) / 100) * os.totalmem() / BOT_MEM) - fresh; // keep ~12% free for the user's own apps
+  let cap = Math.min(RAM_CEIL, procs.size + Math.max(0, room));
+  if (cpuBusy()) cap = Math.min(cap, procs.size); // CPU is maxed out: hold steady until it eases
+  return Math.max(2, cap);
+};
+const queueWhy = () => procs.size < maxParallel() ? 'soon' : memPressure >= 2 ? 'mem' : parallelAuto() && cpuBusy() ? 'cpu' : 'cap';
 const slotWait = []; // [{ a, start, finish }] bots waiting for a free slot
+let lastStart = 0, slotTimer = null;
+const STAGGER_MS = 1000; // start bots a moment apart so their MCP servers don't all boot at once
+function canStart() { return procs.size < maxParallel() && Date.now() - lastStart >= STAGGER_MS; }
 function nextSlot() {
   while (slotWait.length && procs.size < maxParallel()) {
+    if (Date.now() - lastStart < STAGGER_MS) { if (!slotTimer) slotTimer = setTimeout(() => { slotTimer = null; nextSlot(); }, STAGGER_MS - (Date.now() - lastStart) + 20); break; }
     const it = slotWait.shift();
     if (it.a.status !== 'running' || !agents.has(it.a.id)) continue;
-    it.start();
+    lastStart = Date.now(); recentStarts.push(lastStart); if (recentStarts.length > 20) recentStarts.shift(); it.start();
   }
   broadcastQueue();
 }
-function broadcastQueue() { slotWait.forEach((it, i) => { it.a.act = { kind: 'queued', pos: i + 1 }; emitAgent(it.a); }); }
+setInterval(() => { if (slotWait.length) nextSlot(); }, 10000).unref?.(); // CPU load eased → let the next one in
+function broadcastQueue() { const why = queueWhy(); slotWait.forEach((it, i) => { it.a.act = { kind: 'queued', pos: i + 1, why }; emitAgent(it.a); }); }
 
 const AGENT_PROMPT = [
   'You are running as a background agent inside "Agent Hub", a local app. The user is not watching a terminal and cannot answer permission prompts; work autonomously to finish the task, then give a clear final summary.',
@@ -1429,7 +1462,7 @@ function runTurn(a, prompt, opts = {}) {
     });
   };
   // memory guard: wait for a free slot instead of starting yet another claude process
-  const launch = () => { if (procs.size >= maxParallel()) { slotWait.push({ a, start, finish }); broadcastQueue(); } else start(); };
+  const launch = () => { if (slotWait.length || !canStart()) { slotWait.push({ a, start, finish }); nextSlot(); } else { lastStart = Date.now(); recentStarts.push(lastStart); if (recentStarts.length > 20) recentStarts.shift(); start(); } };
   // smart model: the bot's default model, unless this turn is clearly simple (→ Sonnet) or hard (→ Opus)
   const pp = personaById(a.personaId);
   const route = smartModelOn() && pp && a.model === pp.model && !['reflect', 'watchdog', 'resume'].includes(opts.via) && a.source !== 'scan' && !a.teach;
@@ -1871,7 +1904,7 @@ function settings() {
     isApp: !!host(), launchAtLogin: !!host()?.getLoginItem?.(), ui: appSettings.ui || {},
     approvals: appSettings.approvals !== false, sensitiveTools: SENSITIVE_TOOLS, approvalCats: approvalCats(),
     keepAwake: appSettings.keepAwake || 'routines', autoResume: appSettings.autoResume !== false, port: PORT_ACTUAL,
-    askFirst: appSettings.askFirst || '', proactive: proactive(), onboarded: appSettings.onboarded ?? personas.length > 0, smartModel: smartModelOn(), learning: learningOn(), watchdog: wdMinutes(), reflect: reflectConf(), lastReflectAt: appSettings.lastReflectAt || null, maxParallel: Number(appSettings.maxParallel) || 3, memPressure, lastScanAt: appSettings.lastScanAt || null,
+    askFirst: appSettings.askFirst || '', proactive: proactive(), onboarded: appSettings.onboarded ?? personas.length > 0, smartModel: smartModelOn(), learning: learningOn(), watchdog: wdMinutes(), reflect: reflectConf(), lastReflectAt: appSettings.lastReflectAt || null, maxParallel: Number(appSettings.maxParallel) || 3, parallelAuto: parallelAuto(), parallelNow: maxParallel(), parallelCeil: RAM_CEIL, memPressure, lastScanAt: appSettings.lastScanAt || null,
     slack: { enabled: !!s.enabled, hasBotToken: !!s.botToken, hasAppToken: !!s.appToken, allowedUsers: s.allowedUsers || [], ownerId: s.ownerId || '', ownerName: s.ownerName || '', state: slack.status() },
   };
 }
@@ -2118,7 +2151,8 @@ const server = http.createServer(async (req, res) => {
       }
       if ([0, 10, 20, 30, 45].includes(Number(b.watchdog)) && b.watchdog !== null && b.watchdog !== '') { appSettings.watchdog = Number(b.watchdog); saveSettings(); }
       if (b.reflect && typeof b.reflect === 'object') { const c = reflectConf(); appSettings.reflect = { enabled: typeof b.reflect.enabled === 'boolean' ? b.reflect.enabled : c.enabled, day: Number.isInteger(b.reflect.day) && b.reflect.day >= 0 && b.reflect.day <= 6 ? b.reflect.day : c.day, time: /^\d{2}:\d{2}$/.test(b.reflect.time) ? b.reflect.time : c.time }; saveSettings(); }
-      if ([1, 2, 3, 4, 5, 6, 8].includes(Number(b.maxParallel))) { appSettings.maxParallel = Number(b.maxParallel); saveSettings(); nextSlot(); }
+      if (b.maxParallel === 'auto') { appSettings.parallelMode = 'auto'; saveSettings(); nextSlot(); }
+      else if ([1, 2, 3, 4, 5, 6, 8].includes(Number(b.maxParallel))) { appSettings.maxParallel = Number(b.maxParallel); appSettings.parallelMode = 'fixed'; saveSettings(); nextSlot(); }
       if (typeof b.askFirst === 'string') { appSettings.askFirst = b.askFirst.trim().slice(0, 4000); saveSettings(); }
       if (b.slackTasks && typeof b.slackTasks === 'object') { const c = stConf(); appSettings.slackTasks = { ...(appSettings.slackTasks || {}), enabled: typeof b.slackTasks.enabled === 'boolean' ? b.slackTasks.enabled : c.enabled, notify: typeof b.slackTasks.notify === 'boolean' ? b.slackTasks.notify : c.notify }; saveSettings(); broadcast({ type: 'stasks', stasks: stasksPublic() }); }
       if (b.proactive && typeof b.proactive === 'object') { const c = proactive(); appSettings.proactive = { enabled: typeof b.proactive.enabled === 'boolean' ? b.proactive.enabled : c.enabled, time: /^\d{2}:\d{2}$/.test(b.proactive.time) ? b.proactive.time : c.time, days: Array.isArray(b.proactive.days) ? b.proactive.days.map(Number).filter(n => n >= 0 && n <= 6) : c.days }; saveSettings(); }
@@ -2673,7 +2707,7 @@ Write 4 example requests the user could send it today — concrete, useful, typi
       saveNow(a);
       return send(res, 200, { agent: a });
     }
-    const m = p.match(/^\/api\/agents\/([a-f0-9]+)(\/(message|stop|redeliver|pause|resume|skill|artifact))?$/);
+    const m = p.match(/^\/api\/agents\/([a-f0-9]+)(\/(message|stop|redeliver|pause|resume|skill|artifact|parallel))?$/);
     if (m) {
       const a = agents.get(m[1]);
       if (!a) return send(res, 404, { error: 'not found' });
@@ -2725,6 +2759,19 @@ Write 4 example requests the user could send it today — concrete, useful, typi
         return send(res, 200, { ok: true });
       }
       if (action === 'stop' && req.method === 'POST') { stopAgent(a); return send(res, 200, { ok: true }); }
+      // A message waiting behind a busy bot → run it right now as a separate conversation with the same bot.
+      if (action === 'parallel' && req.method === 'POST') {
+        const b = await body(req), qi = Number(b.qi) || 0, q = a.queue?.[qi];
+        if (!q) return send(res, 404, { error: 'ההודעה כבר נשלחה' });
+        a.queue.splice(qi, 1); saveNow(a); emitAgent(a);
+        const last = [...a.messages].reverse().find(m => m.role === 'user')?.text || '';
+        const ctx = `[משימה במקביל — פתחתי שיחה נפרדת איתך כי אתה עדיין עובד על "${a.title}"${last ? ` (הבקשה שם: ${String(last).replace(/\s+/g, ' ').slice(0, 300)})` : ''}. אל תיגע בעבודה ההיא; תטפל רק בזה. אם זה תלוי בתוצאה שלה — תגיד.]\n\n`;
+        const n = createAgent({ prompt: q.prompt, title: String(q.prompt).replace(/\s+/g, ' ').slice(0, 60), personaId: a.personaId, model: a.model, effort: a.effort, permissionMode: a.permissionMode, chrome: a.chrome, ...(a.personaId ? {} : { cwd: a.cwd }), source: 'parallel' });
+        runTurn(n, ctx + q.prompt, { display: q.prompt, deliver: q.deliver, files: q.files, via: 'parallel' });
+        saveNow(n);
+        logActivity({ kind: 'parallel', agentId: n.id, personaId: n.personaId, text: 'משימה במקביל: ' + n.title });
+        return send(res, 200, { agent: summary(n) });
+      }
       // Save a long answer as a durable file (an "artifact") in the agent's folder.
       if (action === 'artifact' && req.method === 'POST') {
         const b = await body(req);
